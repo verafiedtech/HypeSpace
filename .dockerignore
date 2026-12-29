@@ -1,0 +1,8 @@
+.git
+.env
+.env.*
+**/node_modules
+**/dist
+.planning
+artifacts/hypespace-mobile/ios
+artifacts/hypespace-mobile/android

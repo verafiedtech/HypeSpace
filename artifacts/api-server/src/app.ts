@@ -11,6 +11,12 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
+// TLS is terminated by the host's reverse proxy in production. Without this,
+// Express sees plain HTTP and express-session refuses to set the secure cookie.
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
 // --- Logging ---
 app.use(
   pinoHttp({
@@ -147,7 +153,7 @@ if (process.env.NODE_ENV === "production") {
   if (existsSync(frontendDist)) {
     app.use(express.static(frontendDist, { maxAge: "1d" }));
     // SPA fallback: all non-API routes serve index.html
-    app.get("*", (_req, res) => {
+    app.get("/{*path}", (_req, res) => {
       res.sendFile(path.join(frontendDist, "index.html"));
     });
   } else {

@@ -8,6 +8,9 @@ const router: IRouter = Router();
 // Admin credentials — in production, use env vars or a separate admin_users table
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@hypespace.app";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "HypeAdmin2026!";
+if (!process.env.ADMIN_PASSWORD && process.env.NODE_ENV === "production") {
+  throw new Error("ADMIN_PASSWORD env var is required in production");
+}
 
 // Simple admin session check (separate from user sessions)
 function requireAdmin(req: any, res: any, next: any): void {

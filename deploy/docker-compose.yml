@@ -1,0 +1,70 @@
+# Production stack for https://hypespace.verafiedtech.ai
+# Runs next to the n8n project on the VPS and reuses its Traefik for HTTPS.
+# Required env: POSTGRES_PASSWORD (letters and digits only), SESSION_SECRET,
+# ADMIN_EMAIL, ADMIN_PASSWORD. Optional: SMTP_*, ANTHROPIC_API_KEY.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hypespace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: hypespace
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hypespace -d hypespace"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Creates or updates the tables, then exits. Stops the deploy instead of
+  # guessing if a change would lose data.
+  migrate:
+    image: ghcr.io/verafiedtech/hypespace:latest
+    restart: "no"
+    command: ["pnpm", "--filter", "@workspace/db", "run", "push"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hypespace:${POSTGRES_PASSWORD}@postgres:5432/hypespace
+
+  app:
+    image: ghcr.io/verafiedtech/hypespace:latest
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://hypespace:${POSTGRES_PASSWORD}@postgres:5432/hypespace
+      APP_BASE_URL: https://hypespace.verafiedtech.ai
+      SESSION_SECRET: ${SESSION_SECRET:?required}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-HypeSpace}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-hypespace@verafiedtech.ai}
+    volumes:
+      - campaign_images:/app/public/campaign-images
+    networks: [default, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=n8n_default
+      - traefik.http.routers.hypespace.rule=Host(`hypespace.verafiedtech.ai`)
+      - traefik.http.routers.hypespace.entrypoints=websecure
+      - traefik.http.routers.hypespace.tls.certresolver=mytlschallenge
+      - traefik.http.services.hypespace.loadbalancer.server.port=8080
+
+networks:
+  traefik:
+    external: true
+    name: n8n_default
+
+volumes:
+  pgdata:
+  campaign_images:
