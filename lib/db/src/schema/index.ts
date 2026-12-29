@@ -10,3 +10,4 @@ export * from "./reminders";
 export * from "./activity";
 export * from "./integrations";
 export * from "./sending_domains";
+export * from "./session";

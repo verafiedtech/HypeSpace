@@ -5,9 +5,8 @@ import bcrypt from "bcryptjs";
 
 const router: IRouter = Router();
 
-// Admin credentials — in production, use env vars or a separate admin_users table
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@hypespace.app";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "HypeAdmin2026!";
+// Admin login is disabled unless both are set. Never add defaults: this repo is public.
+const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
 
 // Simple admin session check (separate from user sessions)
 function requireAdmin(req: any, res: any, next: any): void {
@@ -21,7 +20,7 @@ function requireAdmin(req: any, res: any, next: any): void {
 // POST /admin/login
 router.post("/admin/login", async (req, res): Promise<void> => {
   const { email, password } = req.body ?? {};
-  if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
+  if (ADMIN_EMAIL && ADMIN_PASSWORD && email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
     req.session.isAdmin = true;
     res.json({ ok: true, email: ADMIN_EMAIL });
   } else {

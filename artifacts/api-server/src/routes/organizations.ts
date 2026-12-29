@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, organizationsTable, teamMembersTable, eventsTable, usersTable } from "@workspace/db";
-import { eq, count, and } from "drizzle-orm";
+import { eq, count, and, inArray } from "drizzle-orm";
 import {
   ListOrganizationsResponse,
   CreateOrganizationBody,
@@ -38,14 +38,14 @@ function formatOrg(org: typeof organizationsTable.$inferSelect, memberCount: num
 }
 
 router.get("/organizations", async (req, res): Promise<void> => {
-  const userId = 1;
+  const userId = req.session.userId!; // requireAuth guarantees it
   const members = await db.select().from(teamMembersTable).where(eq(teamMembersTable.userId, userId));
   const orgIds = members.map(m => m.organizationId);
   if (orgIds.length === 0) {
     res.json(ListOrganizationsResponse.parse([]));
     return;
   }
-  const orgs = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgIds[0]));
+  const orgs = await db.select().from(organizationsTable).where(inArray(organizationsTable.id, orgIds));
   const result = await Promise.all(orgs.map(async (org) => {
     const [mc] = await db.select({ c: count() }).from(teamMembersTable).where(eq(teamMembersTable.organizationId, org.id));
     const [ec] = await db.select({ c: count() }).from(eventsTable).where(eq(eventsTable.organizationId, org.id));
@@ -60,7 +60,7 @@ router.post("/organizations", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const userId = 1;
+  const userId = req.session.userId!; // requireAuth guarantees it
   const [org] = await db.insert(organizationsTable).values({ ...parsed.data, ownerId: userId }).returning();
   await db.insert(teamMembersTable).values({ userId, organizationId: org.id, role: "owner", status: "active", joinedAt: new Date() });
   res.status(201).json(GetOrganizationResponse.parse(formatOrg(org, 1, 0)));
@@ -89,8 +89,7 @@ router.put("/organizations/:orgId", async (req, res): Promise<void> => {
 });
 
 // PATCH /organizations/:orgId/onboarding — set/clear onboardingCompletedAt for the org.
-// Uses req.session.userId (NOT the hardcoded userId=1 above) so completion is tied
-// to the actual authenticated user, and enforces membership to prevent IDOR.
+// Enforces membership to prevent IDOR.
 router.patch("/organizations/:orgId/onboarding", async (req, res): Promise<void> => {
   const userId = req.session?.userId;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }

@@ -287,26 +287,26 @@ router.post("/organizations/:orgId/campaigns/ai-generate", async (req, res): Pro
   let eventDescription = "";
 
   if (parsed.data.eventId) {
-    const [event] = await db.select().from(eventsTable).where(eq(eventsTable.id, parsed.data.eventId));
-    if (event) {
-      eventSlug = event.slug ?? "";
-      eventTitle = event.title;
-      eventType = event.type ?? "";
-      eventDescription = event.description ?? "";
+    const [event] = await db.select().from(eventsTable)
+      .where(and(eq(eventsTable.id, parsed.data.eventId), eq(eventsTable.organizationId, orgId)));
+    if (!event) { res.status(404).json({ error: "Event not found in this organization" }); return; }
+    eventSlug = event.slug ?? "";
+    eventTitle = event.title;
+    eventType = event.type ?? "";
+    eventDescription = event.description ?? "";
 
-      const start = new Date(event.startDate);
-      const end = new Date(event.endDate);
-      const dateOpts: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: event.timezone ?? "UTC" };
-      const timeOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone: event.timezone ?? "UTC" };
-      const endTimeOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", timeZone: event.timezone ?? "UTC" };
-      eventDate = start.toLocaleDateString("en-US", dateOpts);
-      eventTime = `${start.toLocaleTimeString("en-US", timeOpts)} – ${end.toLocaleTimeString("en-US", endTimeOpts)}`;
+    const start = new Date(event.startDate);
+    const end = new Date(event.endDate);
+    const dateOpts: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: event.timezone ?? "UTC" };
+    const timeOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone: event.timezone ?? "UTC" };
+    const endTimeOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", timeZone: event.timezone ?? "UTC" };
+    eventDate = start.toLocaleDateString("en-US", dateOpts);
+    eventTime = `${start.toLocaleTimeString("en-US", timeOpts)} – ${end.toLocaleTimeString("en-US", endTimeOpts)}`;
 
-      if (event.type === "online" || event.type === "hybrid") {
-        eventLocation = event.onlineUrl ? `Online — ${event.onlineUrl}` : event.location || "Online";
-      } else {
-        eventLocation = event.location || event.onlineUrl || "To be announced";
-      }
+    if (event.type === "online" || event.type === "hybrid") {
+      eventLocation = event.onlineUrl ? `Online — ${event.onlineUrl}` : event.location || "Online";
+    } else {
+      eventLocation = event.location || event.onlineUrl || "To be announced";
     }
   }
 
@@ -396,12 +396,12 @@ router.post("/organizations/:orgId/campaigns/ai-generate-image", async (req, res
   let eventType = "";
   let eventDescription = "";
   if (parsed.data.eventId) {
-    const [event] = await db.select().from(eventsTable).where(eq(eventsTable.id, parsed.data.eventId));
-    if (event) {
-      eventTitle = event.title;
-      eventType = event.type ?? "";
-      eventDescription = event.description ?? "";
-    }
+    const [event] = await db.select().from(eventsTable)
+      .where(and(eq(eventsTable.id, parsed.data.eventId), eq(eventsTable.organizationId, orgId)));
+    if (!event) { res.status(404).json({ error: "Event not found in this organization" }); return; }
+    eventTitle = event.title;
+    eventType = event.type ?? "";
+    eventDescription = event.description ?? "";
   }
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
   const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {

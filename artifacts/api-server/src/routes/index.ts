@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
-import { db, teamMembersTable } from "@workspace/db";
+import { db, teamMembersTable, eventsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -26,6 +26,8 @@ const authLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  // Called on every page load; not credential endpoints
+  skip: (req) => req.path === "/me" || req.path === "/logout",
   message: { error: "Too many attempts, please try again later." },
 });
 
@@ -38,6 +40,7 @@ const aiLimiter = rateLimit({
 });
 
 router.use("/auth", authLimiter);
+router.use("/admin/login", authLimiter);
 router.use("/organizations/:orgId/campaigns/ai-generate", aiLimiter);
 router.use("/organizations/:orgId/campaigns/ai-generate-image", aiLimiter);
 
@@ -90,6 +93,25 @@ async function requireOrgMembership(req: Request, res: Response, next: NextFunct
   }
 }
 router.use("/organizations/:orgId", requireOrgMembership);
+
+// Every /organizations/:orgId/events/:eventId/* handler may assume the event
+// belongs to the org. Uses parseInt like the handlers do, so "12abc" can't be
+// read as a different id here than there. Non-numeric siblings (ai-describe) pass.
+async function requireEventInOrg(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const orgId = parseInt(String(req.params.orgId), 10);
+  const eventId = parseInt(String(req.params.eventId), 10);
+  if (Number.isNaN(eventId)) return next();
+  const [event] = await db
+    .select({ id: eventsTable.id })
+    .from(eventsTable)
+    .where(and(eq(eventsTable.id, eventId), eq(eventsTable.organizationId, orgId)));
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+  next();
+}
+router.use("/organizations/:orgId/events/:eventId", requireEventInOrg);
 
 router.use(healthRouter);
 router.use(authRouter);

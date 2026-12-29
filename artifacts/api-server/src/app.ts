@@ -11,6 +11,11 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
+// Production runs behind one TLS-terminating proxy (Replit). Without this,
+// express-session refuses to set the Secure cookie and all clients share one
+// rate-limit bucket.
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
+
 // --- Logging ---
 app.use(
   pinoHttp({
@@ -92,8 +97,9 @@ let sessionStore: Store | undefined;
 if (DATABASE_URL) {
   const PgStore = connectPgSimple(session);
   sessionStore = new PgStore({
+    // Table is defined in lib/db/src/schema/session.ts and created by db push.
+    // createTableIfMissing can't be used: it reads a .sql file the bundle lacks.
     conString: DATABASE_URL,
-    createTableIfMissing: true,
     ttl: 7 * 24 * 60 * 60, // seconds — matches cookie.maxAge
   });
 } else if (process.env.NODE_ENV === "production") {
@@ -143,11 +149,12 @@ app.use("/api", router);
 // The frontend is built to artifacts/hypespace/dist/public and co-hosted on
 // the same Express server so we only need one port in production.
 if (process.env.NODE_ENV === "production") {
-  const frontendDist = path.resolve(process.cwd(), "artifacts/hypespace/dist/public");
+  // __dirname is the bundle's dist/ directory, so this works from any cwd
+  const frontendDist = path.resolve(__dirname, "../../hypespace/dist/public");
   if (existsSync(frontendDist)) {
     app.use(express.static(frontendDist, { maxAge: "1d" }));
     // SPA fallback: all non-API routes serve index.html
-    app.get("*", (_req, res) => {
+    app.get("/{*splat}", (_req, res) => {
       res.sendFile(path.join(frontendDist, "index.html"));
     });
   } else {
