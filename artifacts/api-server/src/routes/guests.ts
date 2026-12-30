@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, guestsTable, activityTable, eventsTable, organizationsTable } from "@workspace/db";
+import { linkGuestsToContacts } from "../lib/contacts";
 import { eq, and, count } from "drizzle-orm";
 import {
   ListGuestsResponse,
@@ -85,6 +86,9 @@ router.post("/organizations/:orgId/events/:eventId/guests", async (req, res): Pr
     status: "added",
   }).returning();
 
+  // One person, one record: the guest row joins this organization's contacts.
+  await linkGuestsToContacts(orgId, [guest]);
+
   const [event] = await db.select().from(eventsTable).where(eq(eventsTable.id, eventId));
   if (event) {
     await db.insert(activityTable).values({
@@ -120,6 +124,8 @@ router.post("/organizations/:orgId/events/:eventId/guests/bulk", async (req, res
   const inserted = await db.insert(guestsTable).values(
     parsed.data.guests.map((g: typeof parsed.data.guests[number]) => ({ ...g, eventId, status: "added" as const }))
   ).returning();
+
+  await linkGuestsToContacts(orgId, inserted);
 
   res.status(201).json(inserted.map(formatGuest));
 });

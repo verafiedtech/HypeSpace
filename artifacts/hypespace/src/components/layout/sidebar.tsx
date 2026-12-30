@@ -6,6 +6,7 @@ import {
   Mail,
   Share2,
   Users,
+  Contact,
   Settings,
   UserCircle,
   LogOut,
@@ -40,6 +41,7 @@ const moduleNavItems: Record<string, { href: string; label: string; icon: typeof
 };
 
 const coreNavItems = [
+  { href: "/contacts", label: "Contacts", icon: Contact },
   { href: "/team", label: "Team", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/profile", label: "Account", icon: UserCircle },

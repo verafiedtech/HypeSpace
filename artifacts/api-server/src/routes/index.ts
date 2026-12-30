@@ -19,6 +19,7 @@ import sendingDomainsRouter from "./sending-domains";
 import plansRouter from "./plans";
 import emailProviderRouter from "./email-provider";
 import modulesRouter from "./modules";
+import contactsRouter from "./contacts";
 import adminRouter from "./admin";
 import trackingRouter from "./tracking";
 
@@ -192,6 +193,7 @@ router.use(sendingDomainsRouter);
 router.use(plansRouter);
 router.use(emailProviderRouter);
 router.use(modulesRouter);
+router.use(contactsRouter);
 router.use("/track", trackingRouter);
 router.use(adminRouter);
 

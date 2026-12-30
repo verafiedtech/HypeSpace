@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, eventsTable, guestsTable, activityTable, campaignsTable, socialPostsTable, sendingDomainsTable, organizationsTable, remindersTable } from "@workspace/db";
 import { eq, and, count, gt } from "drizzle-orm";
 import { syncRsvpToGHL } from "./integrations";
-import { sendEmail } from "../lib/email";
+import { sendEmail, unsubscribeBlock } from "../lib/email";
 import { getPlan, assertWithinLimit, PlanLimitError } from "../lib/plans";
 import { getAppBaseUrl } from "../lib/app-url";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@workspace/api-zod";
 import { isAiAvailable, describeEventWithAI, orgAiConfigFrom } from "../lib/ai-campaign";
 import { moduleStatusFor } from "../lib/licences";
+import { linkGuestsToContacts, filterByConsent, unsubscribeTokensByEmail, unsubscribeUrl } from "../lib/contacts";
 import { canWrite } from "../lib/modules";
 
 const router: IRouter = Router();
@@ -201,7 +202,11 @@ router.post("/organizations/:orgId/events/:eventId/launch", async (req, res): Pr
   // Mark campaign as sent and send personalized emails to each guest
   if (campaign) {
     const baseUrl = appBaseUrl.replace(/\/$/, "");
-    for (const guest of guests) {
+    // Launching an event must not mail anyone who has unsubscribed.
+    const { allowed: recipients } = await filterByConsent(orgId, guests);
+    const [orgRow] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+    const tokens = await unsubscribeTokensByEmail(orgId, recipients.map((g) => g.email));
+    for (const guest of recipients) {
       // Personalize CTA link: append guest token so the pre-identified recipient
       // can RSVP without filling the form. Handles both relative legacy links
       // (/e/slug) and the new absolute links (https://host/e/slug).
@@ -215,12 +220,13 @@ router.post("/organizations/:orgId/events/:eventId/launch", async (req, res): Pr
         .replace(new RegExp(`href="${relGeneric}"`, "g"), `href="${absPersonal}"`)
         .replace(new RegExp(`href="${relGeneric}\\?`, "g"), `href="${absPersonal}&`);
 
+      const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: orgRow?.name });
       await sendEmail({
         to: guest.email,
         toName: guest.name,
         subject: campaign.subject,
-        html: personalizedHtml,
-        text: campaign.textContent ?? undefined,
+        html: personalizedHtml + footer.html,
+        text: campaign.textContent ? campaign.textContent + footer.text : undefined,
         fromOverride,
         orgId,
       });
@@ -229,14 +235,14 @@ router.post("/organizations/:orgId/events/:eventId/launch", async (req, res): Pr
     await db.update(campaignsTable).set({
       status: "sent",
       sentAt: now,
-      recipientCount: guests.length,
+      recipientCount: recipients.length,
     }).where(eq(campaignsTable.id, campaign.id));
 
     await db.insert(activityTable).values({
       organizationId: orgId,
       type: "campaign_sent",
       title: "Campaign Sent",
-      description: `${campaign.name} sent to ${guests.length} guests`,
+      description: `${campaign.name} sent to ${recipients.length} guests`,
       entityId: campaign.id,
       entityType: "campaign",
     });
@@ -351,6 +357,11 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
   }
   guests = Array.from(byEmail.values());
 
+  // Unsubscribed people are dropped here, not counted as failures below.
+  const consent = await filterByConsent(orgId, guests);
+  const suppressedCount = consent.suppressed.length;
+  guests = consent.allowed;
+
   if (guests.length === 0) {
     res.status(400).json({ error: "No recipients match the selected filter" });
     return;
@@ -374,6 +385,9 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
   let failed = 0;
   let firstPreviewUrl: string | undefined;
 
+  const [orgForFooter] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+  const unsubTokens = await unsubscribeTokensByEmail(orgId, guests.map((g) => g.email));
+
   for (const guest of guests) {
     const rsvpLink = `${appBaseUrl}/e/${event.slug}?t=${guest.rsvpToken}`;
     const vars: Record<string, string> = {
@@ -385,12 +399,16 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
     };
     const personalize = (s: string) => s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => vars[k] ?? "");
     try {
+      const footer = unsubscribeBlock({
+        url: unsubscribeUrl(appBaseUrl, unsubTokens.get(guest.email.toLowerCase())),
+        orgName: orgForFooter?.name,
+      });
       const result = await sendEmail({
         to: guest.email,
         toName: guest.name,
         subject: personalize(subject),
-        html: personalize(htmlContent),
-        text: textContent ? personalize(textContent) : undefined,
+        html: personalize(htmlContent) + footer.html,
+        text: textContent ? personalize(textContent) + footer.text : undefined,
         fromOverride,
         orgId,
       });
@@ -428,7 +446,7 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
     entityType: campaignId ? "campaign" : "event",
   });
 
-  res.json({ campaignId, sent, failed, total: guests.length, previewUrl: firstPreviewUrl });
+  res.json({ campaignId, sent, failed, suppressed: suppressedCount, total: guests.length, previewUrl: firstPreviewUrl });
 });
 
 // --- Public event endpoint (no auth) ---
@@ -562,6 +580,10 @@ router.post("/public/events/:slug/rsvp", async (req, res): Promise<void> => {
     }).returning();
     guest = created;
   }
+
+  // The person behind this RSVP joins the organization's contacts, and a
+  // ticked "keep me posted" box is recorded as consent against them.
+  await linkGuestsToContacts(event.organizationId, [guest]);
 
   // Sync new guest to GHL (creates contact if not found, sets RSVP tag)
   syncRsvpToGHL(event.organizationId, { name: fullName, email: emailLc, phone }, status);

@@ -6,6 +6,7 @@ import { getPlan, assertWithinLimit, PlanLimitError } from "../lib/plans";
 import ical from "node-ical";
 import { safeFetchText, UnsafeUrlError } from "../lib/ssrf-guard";
 import { decryptMetadata, encryptMetadata, mergeMetadataSecrets, redactMetadata } from "../lib/secrets";
+import { linkGuestsToContacts } from "../lib/contacts";
 
 const router = Router();
 
@@ -242,7 +243,7 @@ router.post("/organizations/:orgId/integrations/gohighlevel/import", async (req,
 
     let imported = 0;
     if (toInsert.length > 0) {
-      await db.insert(guestsTable).values(
+      const insertedGuests = await db.insert(guestsTable).values(
         toInsert.map((c) => ({
           eventId: parseInt(eventId, 10),
           email: c.email,
@@ -255,7 +256,8 @@ router.post("/organizations/:orgId/integrations/gohighlevel/import", async (req,
           status: "added" as const,
           notes: `Imported from Go HighLevel (${tagNote})`,
         }))
-      );
+      ).returning();
+      await linkGuestsToContacts(orgId, insertedGuests);
       imported = toInsert.length;
     }
 

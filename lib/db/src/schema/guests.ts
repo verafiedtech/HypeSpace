@@ -3,6 +3,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { sql } from "drizzle-orm";
 import { eventsTable } from "./events";
+import { contactsTable } from "./contacts";
 
 // NOTE: rsvpToken default uses md5(random()::text || clock_timestamp()::text) — a 32-char hex
 // string. This avoids requiring the pgcrypto extension. For stronger entropy, enable pgcrypto
@@ -10,6 +11,10 @@ import { eventsTable } from "./events";
 export const guestsTable = pgTable("guests", {
   id: serial("id").primaryKey(),
   eventId: integer("event_id").notNull().references(() => eventsTable.id),
+  // The person behind this guest row, shared across every event and module.
+  // Nullable so a guest can be written before it is linked; lib/contacts.ts
+  // fills it in, and the startup backfill repairs older rows.
+  contactId: integer("contact_id").references(() => contactsTable.id),
   email: text("email").notNull(),
   name: text("name").notNull(),
   phone: text("phone"),

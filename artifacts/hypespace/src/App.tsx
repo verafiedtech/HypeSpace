@@ -27,6 +27,9 @@ import ForgotPassword from "@/pages/forgot-password";
 import ResetPassword from "@/pages/reset-password";
 import CalendarPage from "@/pages/calendar";
 import PublicEvent from "@/pages/public-event";
+import Unsubscribe from "@/pages/unsubscribe";
+import ContactList from "@/pages/contacts/contact-list";
+import ContactDetail from "@/pages/contacts/contact-detail";
 import About from "@/pages/about";
 import Careers from "@/pages/careers";
 import AdminDashboard from "@/pages/admin";
@@ -64,6 +67,8 @@ function Router() {
       <Route path="/forgot-password" component={ForgotPassword} />
       <Route path="/reset-password" component={ResetPassword} />
       <Route path="/e/:slug" component={PublicEvent} />
+      {/* Opened from a link in an email — no sign-in, the token is the identifier */}
+      <Route path="/unsubscribe/:token" component={Unsubscribe} />
       {/* /admin has its own admin-credential gate — intentionally public from the user-auth guard's perspective */}
       <Route path="/admin" component={AdminDashboard} />
 
@@ -85,6 +90,9 @@ function Router() {
             <Route path="/campaigns/ai"><Events><CampaignAi /></Events></Route>
             <Route path="/campaigns/:id/edit"><Events><CampaignEdit /></Events></Route>
             <Route path="/social"><Events><SocialList /></Events></Route>
+            {/* Platform core — available whatever modules the org has */}
+            <Route path="/contacts" component={ContactList} />
+            <Route path="/contacts/:id" component={ContactDetail} />
             <Route path="/team" component={TeamList} />
             <Route path="/settings" component={Settings} />
             <Route path="/profile" component={Profile} />

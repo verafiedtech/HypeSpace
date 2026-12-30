@@ -59,6 +59,16 @@ async function getOrgSmtpConfig(orgId: number): Promise<SmtpConfig | null> {
   }
 }
 
+/**
+ * requireTLS stops SMTP credentials crossing a network in the clear. A relay
+ * on this machine never crosses one, and local relays (postfix on localhost,
+ * a mail container in the same compose file) usually offer no TLS at all, so
+ * demanding it there only breaks the send.
+ */
+function isLoopbackHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+}
+
 async function getTransporter(orgId?: number) {
   // 1. Check org-specific SMTP config
   if (orgId) {
@@ -69,7 +79,7 @@ async function getTransporter(orgId?: number) {
           host: orgSmtp.host,
           port: orgSmtp.port,
           secure: orgSmtp.port === 465,
-          requireTLS: orgSmtp.port !== 465,
+          requireTLS: orgSmtp.port !== 465 && !isLoopbackHost(orgSmtp.host),
           auth: { user: orgSmtp.user, pass: orgSmtp.pass },
         }),
         from: `"${orgSmtp.fromName}" <${orgSmtp.fromEmail}>`,
@@ -88,7 +98,7 @@ async function getTransporter(orgId?: number) {
 
   if (host && user && pass) {
     return {
-      transporter: nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465, auth: { user, pass } }),
+      transporter: nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465 && !isLoopbackHost(host), auth: { user, pass } }),
       from: `"${fromName}" <${fromEmail}>`,
       preview: false,
     };
@@ -389,4 +399,25 @@ export async function sendEmail(opts: {
   }
 
   return { messageId: info.messageId, previewUrl };
+}
+
+/**
+ * The unsubscribe footer every guest-facing email carries. One link per
+ * person, so unsubscribing holds across every event and module.
+ *
+ * NOTE: US CAN-SPAM also requires a physical postal address in commercial
+ * email. Organizations have nowhere to store one yet, so that is still
+ * outstanding — see the audit.
+ */
+export function unsubscribeBlock(opts: { url: string | null; orgName?: string | null }): { html: string; text: string } {
+  if (!opts.url) return { html: "", text: "" };
+  const who = opts.orgName ? escapeHtml(opts.orgName) : "this organiser";
+  return {
+    html: `<hr style="border:none;border-top:1px solid #e9e4f0;margin:28px 0 14px;" />
+      <p style="color:#8b8ba7;font-size:12px;line-height:1.6;margin:0;">
+        You are receiving this because you signed up with ${who}.
+        <a href="${opts.url}" style="color:#8b8ba7;">Unsubscribe from these emails</a>.
+      </p>`,
+    text: `\n\n—\nYou are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.\nUnsubscribe: ${opts.url}`,
+  };
 }
