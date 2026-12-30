@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { db, teamMembersTable, eventsTable } from "@workspace/db";
+import { isRole, requiredRole, roleAtLeast, type Role } from "../lib/roles";
 import { and, eq } from "drizzle-orm";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -56,15 +57,19 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 // Apply requireAuth to everything EXCEPT open paths
 // Open paths: /auth/* (login/register/logout/me), /healthz, /health, /public/*, /track/*
 // Tracking endpoints are unauthenticated by design — email clients load them without sessions
-const openPaths = ["/auth/", "/healthz", "/health", "/public/", "/track/", "/plans", "/admin/"];
+// /invite/* is reached from an email link, by someone who has no account yet.
+const openPaths = ["/auth/", "/healthz", "/health", "/public/", "/track/", "/plans", "/admin/", "/invite/"];
 router.use((req: Request, res: Response, next: NextFunction) => {
   if (openPaths.some((p) => req.path.startsWith(p))) return next();
   return requireAuth(req, res, next);
 });
 
-// Cross-org IDOR guard: every /organizations/:orgId/* request must come from a
-// member of that org. requireAuth above guarantees session.userId is set by the
-// time we reach here — we just need to verify membership.
+// Cross-org IDOR guard plus role check: every /organizations/:orgId/* request
+// must come from an active member of that org whose role allows the action.
+// requireAuth above guarantees session.userId is set by the time we reach here.
+//
+// req.path here is relative to the mount point, so it is "/team" or
+// "/events/12/guests" — see lib/roles.ts for what each path requires.
 async function requireOrgMembership(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const orgIdRaw = req.params.orgId;
@@ -79,7 +84,12 @@ async function requireOrgMembership(req: Request, res: Response, next: NextFunct
       return;
     }
     const [membership] = await db
-      .select({ orgId: teamMembersTable.organizationId })
+      .select({
+        memberId: teamMembersTable.id,
+        orgId: teamMembersTable.organizationId,
+        role: teamMembersTable.role,
+        status: teamMembersTable.status,
+      })
       .from(teamMembersTable)
       .where(and(eq(teamMembersTable.userId, userId), eq(teamMembersTable.organizationId, orgId)))
       .limit(1);
@@ -87,6 +97,30 @@ async function requireOrgMembership(req: Request, res: Response, next: NextFunct
       res.status(403).json({ error: "FORBIDDEN", message: "You do not have access to this organization" });
       return;
     }
+    // Suspended and still-invited members keep their row but lose access.
+    if (membership.status !== "active") {
+      res.status(403).json({
+        error: "FORBIDDEN",
+        message: membership.status === "suspended"
+          ? "Your access to this organization has been suspended"
+          : "Your membership of this organization is not active yet",
+      });
+      return;
+    }
+
+    const role: Role = isRole(membership.role) ? membership.role : "member";
+    const needed = requiredRole(req.method, req.path);
+    if (!roleAtLeast(role, needed)) {
+      res.status(403).json({
+        error: "FORBIDDEN",
+        message: `This action requires the ${needed} role or higher. Yours is ${role}.`,
+        requiredRole: needed,
+        yourRole: role,
+      });
+      return;
+    }
+
+    req.orgMembership = { organizationId: orgId, memberId: membership.memberId, role, status: membership.status };
     next();
   } catch (err) {
     next(err);

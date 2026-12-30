@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { db, integrationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
+import { decryptMetadata } from "./secrets";
 
 let testAccountPromise: Promise<nodemailer.SentMessageInfo> | null = null;
 
@@ -43,7 +44,7 @@ async function getOrgSmtpConfig(orgId: number): Promise<SmtpConfig | null> {
       )
       .limit(1);
     if (!row?.metadata) return null;
-    const m = row.metadata as Record<string, unknown>;
+    const m = decryptMetadata(row.metadata);
     if (!m.host || !m.user || !m.pass) return null;
     return {
       host: String(m.host),

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, teamMembersTable, usersTable, organizationsTable } from "@workspace/db";
-import { eq, and, count } from "drizzle-orm";
+import { eq, and, count, ne } from "drizzle-orm";
 import { getPlan, assertWithinLimit, PlanLimitError } from "../lib/plans";
 import crypto from "node:crypto";
 import {
@@ -13,6 +13,47 @@ import { sendInviteEmail } from "../lib/email.js";
 import { getAppBaseUrl } from "../lib/app-url";
 
 const router: IRouter = Router();
+
+/**
+ * Guards for changes to a membership. The role gate in routes/index.ts has
+ * already established that the caller is an admin or owner of this org; these
+ * rules stop an admin from seizing or removing ownership, and stop anyone from
+ * locking the organization out of its own account.
+ */
+async function blockedMembershipChange(
+  req: Parameters<Parameters<IRouter["put"]>[1]>[0],
+  target: typeof teamMembersTable.$inferSelect,
+  next: { role?: string; status?: string },
+): Promise<string | null> {
+  const actor = req.orgMembership;
+  if (!actor) return "Unauthorized";
+  const isOwner = actor.role === "owner";
+
+  if (target.role === "owner" && !isOwner) {
+    return "Only an owner can change another owner's role or access.";
+  }
+  if (next.role === "owner" && !isOwner) {
+    return "Only an owner can grant the owner role.";
+  }
+  if (target.id === actor.memberId && (next.status === "suspended" || next.role)) {
+    return "You cannot change your own role or suspend yourself.";
+  }
+  if (target.role === "owner" && (next.role && next.role !== "owner" || next.status === "suspended")) {
+    const [remaining] = await db
+      .select({ c: count() })
+      .from(teamMembersTable)
+      .where(and(
+        eq(teamMembersTable.organizationId, target.organizationId),
+        eq(teamMembersTable.role, "owner"),
+        eq(teamMembersTable.status, "active"),
+        ne(teamMembersTable.id, target.id),
+      ));
+    if ((remaining?.c ?? 0) === 0) {
+      return "This is the last owner. Make someone else an owner first.";
+    }
+  }
+  return null;
+}
 
 function formatMember(member: typeof teamMembersTable.$inferSelect, user: typeof usersTable.$inferSelect) {
   return {
@@ -62,16 +103,31 @@ router.post("/organizations/:orgId/team", async (req, res): Promise<void> => {
     throw e;
   }
 
+  // Emails are stored lowercase (login lowercases too), so an invite to
+  // "New.Person@x.test" must not create a second, unreachable account.
+  const email = parsed.data.email.trim().toLowerCase();
+
   // Find or create the invited user
-  let [user] = await db.select().from(usersTable).where(eq(usersTable.email, parsed.data.email));
-  const isNewUser = !user;
+  let [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (!user) {
     const [newUser] = await db.insert(usersTable).values({
-      email: parsed.data.email,
+      email,
       name: parsed.data.name,
       passwordHash: "invited",
     }).returning();
     user = newUser;
+  } else {
+    const [already] = await db.select().from(teamMembersTable)
+      .where(and(eq(teamMembersTable.userId, user.id), eq(teamMembersTable.organizationId, orgId)));
+    if (already) {
+      res.status(409).json({
+        error: "ALREADY_MEMBER",
+        message: already.status === "invited"
+          ? "That person has already been invited."
+          : "That person is already on this team.",
+      });
+      return;
+    }
   }
 
   // Generate secure invite token valid for 7 days
@@ -90,7 +146,9 @@ router.post("/organizations/:orgId/team", async (req, res): Promise<void> => {
   const inviteLink = `${getAppBaseUrl(req)}/accept-invite?token=${inviteToken}`;
 
   // Send invite email (fire and forget — don't block the response on email delivery)
-  const inviterName = (parsed.data as any).inviterName ?? "A team admin";
+  const [inviter] = await db.select({ name: usersTable.name }).from(usersTable)
+    .where(eq(usersTable.id, req.session.userId!));
+  const inviterName = inviter?.name ?? "A team admin";
   sendInviteEmail({
     toEmail: user.email,
     toName: user.name,
@@ -154,8 +212,10 @@ router.post("/invite/:token/accept", async (req, res): Promise<void> => {
     if (!password || password.length < 8) { res.status(400).json({ error: "INVALID_INPUT" }); return; }
     const bcrypt = await import("bcryptjs");
     const passwordHash = await bcrypt.hash(password, 12);
+    // The invite token was delivered to this address, so the address is proven;
+    // without this the new member would be stuck at the login verification gate.
     const [updated] = await db.update(usersTable)
-      .set({ passwordHash })
+      .set({ passwordHash, emailVerified: true, emailVerificationToken: null })
       .where(eq(usersTable.id, member.userId))
       .returning();
     user = updated;
@@ -180,6 +240,13 @@ router.put("/organizations/:orgId/team/:memberId", async (req, res): Promise<voi
   if (parsed.data.role) updateData.role = parsed.data.role;
   if (parsed.data.status) updateData.status = parsed.data.status;
 
+  const [target] = await db.select().from(teamMembersTable)
+    .where(and(eq(teamMembersTable.id, memberId), eq(teamMembersTable.organizationId, orgId)));
+  if (!target) { res.status(404).json({ error: "Member not found" }); return; }
+
+  const blocked = await blockedMembershipChange(req, target, updateData);
+  if (blocked) { res.status(403).json({ error: "FORBIDDEN", message: blocked }); return; }
+
   const [member] = await db.update(teamMembersTable).set(updateData)
     .where(and(eq(teamMembersTable.id, memberId), eq(teamMembersTable.organizationId, orgId)))
     .returning();
@@ -193,6 +260,14 @@ router.delete("/organizations/:orgId/team/:memberId", async (req, res): Promise<
   const rawMemberId = Array.isArray(req.params.memberId) ? req.params.memberId[0] : req.params.memberId;
   const orgId = parseInt(rawOrgId, 10);
   const memberId = parseInt(rawMemberId, 10);
+
+  const [target] = await db.select().from(teamMembersTable)
+    .where(and(eq(teamMembersTable.id, memberId), eq(teamMembersTable.organizationId, orgId)));
+  if (!target) { res.sendStatus(204); return; }
+
+  const blocked = await blockedMembershipChange(req, target, { status: "suspended" });
+  if (blocked) { res.status(403).json({ error: "FORBIDDEN", message: blocked }); return; }
+
   await db.delete(teamMembersTable)
     .where(and(eq(teamMembersTable.id, memberId), eq(teamMembersTable.organizationId, orgId)));
   res.sendStatus(204);

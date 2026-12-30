@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, integrationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import nodemailer from "nodemailer";
+import { decryptMetadata, decryptSecret, encryptSecret, REDACTED } from "../lib/secrets";
 
 const router: IRouter = Router();
 
@@ -38,6 +39,7 @@ router.get("/organizations/:orgId/email-provider", async (req, res): Promise<voi
     return;
   }
 
+  // The password itself is never returned — only whether one is stored.
   const m = (row.metadata ?? {}) as Record<string, unknown>;
   res.json({
     id: row.id,
@@ -90,8 +92,10 @@ router.post("/organizations/:orgId/email-provider", async (req, res): Promise<vo
     )
     .limit(1);
 
-  const existingPass = existing ? (existing.metadata as Record<string, unknown>)?.pass as string | undefined : undefined;
-  const resolvedPass = pass || existingPass;
+  // A blank password, or the placeholder sent back by the UI, keeps the stored one.
+  const existingPass = existing ? ((existing.metadata as Record<string, unknown>)?.pass as string | undefined) : undefined;
+  const suppliedPass = pass && pass !== REDACTED ? pass : undefined;
+  const resolvedPass = suppliedPass ? encryptSecret(suppliedPass) : existingPass;
 
   if (!resolvedPass) {
     res.status(400).json({ error: "Password/API key is required" });
@@ -166,7 +170,7 @@ router.post("/organizations/:orgId/email-provider/test", async (req, res): Promi
     return;
   }
 
-  const m = row.metadata as Record<string, unknown>;
+  const m = decryptMetadata(row.metadata);
 
   try {
     const transporter = nodemailer.createTransport({

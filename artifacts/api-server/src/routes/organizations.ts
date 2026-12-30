@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db, organizationsTable, teamMembersTable, eventsTable, usersTable } from "@workspace/db";
 import { eq, count, and, inArray } from "drizzle-orm";
+import { encryptSecret, REDACTED } from "../lib/secrets";
 import {
   ListOrganizationsResponse,
   CreateOrganizationBody,
@@ -12,6 +13,11 @@ import {
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+
+/** Adds the "a key is stored" flag that the response schema would strip. */
+function withKeyFlag<T>(parsed: T, org: { aiApiKey: string | null }): T & { aiKeySet: boolean } {
+  return { ...parsed, aiKeySet: !!org.aiApiKey };
+}
 
 function formatOrg(org: typeof organizationsTable.$inferSelect, memberCount: number, eventCount: number) {
   return {
@@ -31,7 +37,8 @@ function formatOrg(org: typeof organizationsTable.$inferSelect, memberCount: num
     replyToEmail: org.replyToEmail ?? null,
     emailFooterText: org.emailFooterText ?? null,
     aiProvider: org.aiProvider ?? null,
-    aiApiKey: org.aiApiKey ?? null,
+    // Never returned. Callers get the aiKeySet flag added alongside the parsed body.
+    aiApiKey: null,
     aiModel: org.aiModel ?? null,
     aiBaseUrl: org.aiBaseUrl ?? null,
   };
@@ -51,7 +58,7 @@ router.get("/organizations", async (req, res): Promise<void> => {
     const [ec] = await db.select({ c: count() }).from(eventsTable).where(eq(eventsTable.organizationId, org.id));
     return formatOrg(org, mc.c, ec.c);
   }));
-  res.json(ListOrganizationsResponse.parse(result));
+  res.json(ListOrganizationsResponse.parse(result).map((o, i) => withKeyFlag(o, orgs[i])));
 });
 
 router.post("/organizations", async (req, res): Promise<void> => {
@@ -73,7 +80,7 @@ router.get("/organizations/:orgId", async (req, res): Promise<void> => {
   if (!org) { res.status(404).json({ error: "Organization not found" }); return; }
   const [mc] = await db.select({ c: count() }).from(teamMembersTable).where(eq(teamMembersTable.organizationId, orgId));
   const [ec] = await db.select({ c: count() }).from(eventsTable).where(eq(eventsTable.organizationId, orgId));
-  res.json(GetOrganizationResponse.parse(formatOrg(org, mc.c, ec.c)));
+  res.json(withKeyFlag(GetOrganizationResponse.parse(formatOrg(org, mc.c, ec.c)), org));
 });
 
 router.put("/organizations/:orgId", async (req, res): Promise<void> => {
@@ -81,11 +88,21 @@ router.put("/organizations/:orgId", async (req, res): Promise<void> => {
   const orgId = parseInt(raw, 10);
   const parsed = UpdateOrganizationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [org] = await db.update(organizationsTable).set(parsed.data).where(eq(organizationsTable.id, orgId)).returning();
+
+  // The AI key is write-only: a blank value (or the placeholder the UI sends
+  // back) leaves the stored key alone, so saving other settings cannot wipe it.
+  const updates: Record<string, unknown> = { ...parsed.data };
+  if (!parsed.data.aiApiKey || parsed.data.aiApiKey === REDACTED) {
+    delete updates.aiApiKey;
+  } else {
+    updates.aiApiKey = encryptSecret(parsed.data.aiApiKey);
+  }
+
+  const [org] = await db.update(organizationsTable).set(updates).where(eq(organizationsTable.id, orgId)).returning();
   if (!org) { res.status(404).json({ error: "Organization not found" }); return; }
   const [mc] = await db.select({ c: count() }).from(teamMembersTable).where(eq(teamMembersTable.organizationId, orgId));
   const [ec] = await db.select({ c: count() }).from(eventsTable).where(eq(eventsTable.organizationId, orgId));
-  res.json(UpdateOrganizationResponse.parse(formatOrg(org, mc.c, ec.c)));
+  res.json(withKeyFlag(UpdateOrganizationResponse.parse(formatOrg(org, mc.c, ec.c)), org));
 });
 
 // PATCH /organizations/:orgId/onboarding — set/clear onboardingCompletedAt for the org.

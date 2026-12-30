@@ -8,6 +8,11 @@ import path from "node:path";
 import { mkdirSync, existsSync } from "node:fs";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { assertEncryptionConfigured } from "./lib/secrets";
+
+// Throws in production when ENCRYPTION_KEY is missing, rather than storing a
+// customer's SMTP or API credentials in the clear.
+assertEncryptionConfigured();
 
 const app: Express = express();
 

@@ -14,6 +14,7 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const PASSWORD = "correct-horse";
 const ADMIN = { email: "ops@example.test", password: "test-admin-password" };
 const servers = [];
+const ENCRYPTION_KEY = "11".repeat(32);
 
 const one = async (sql, args) => (await pool.query(sql, args)).rows[0];
 
@@ -23,7 +24,14 @@ async function startServer(port, env = {}) {
   delete base.ADMIN_PASSWORD;
   const child = spawn(process.execPath, ["dist/index.mjs"], {
     cwd: packageDir,
-    env: { ...base, PORT: String(port), NODE_ENV: "production", SESSION_SECRET: "test", ...env },
+    env: {
+      ...base,
+      PORT: String(port),
+      NODE_ENV: "production",
+      SESSION_SECRET: "test",
+      ENCRYPTION_KEY: ENCRYPTION_KEY,
+      ...env,
+    },
   });
   servers.push(child);
   let output = "";

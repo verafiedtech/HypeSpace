@@ -1,10 +1,30 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { decryptSecret } from "./secrets";
 
-interface AiConfig {
+export interface AiConfig {
   provider: string;
   apiKey: string;
   model?: string;
   baseUrl?: string;
+}
+
+/**
+ * Builds the AI provider config for an organization, decrypting its stored key.
+ * Returns null when the org has no provider configured.
+ */
+export function orgAiConfigFrom(org: {
+  aiProvider?: string | null;
+  aiApiKey?: string | null;
+  aiModel?: string | null;
+  aiBaseUrl?: string | null;
+} | undefined | null): AiConfig | null {
+  if (!org?.aiProvider || org.aiProvider === "none") return null;
+  return {
+    provider: org.aiProvider,
+    apiKey: org.aiApiKey ? decryptSecret(org.aiApiKey) : "",
+    model: org.aiModel ?? undefined,
+    baseUrl: org.aiBaseUrl ?? undefined,
+  };
 }
 
 interface CampaignInput {

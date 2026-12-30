@@ -14,7 +14,7 @@ import {
   AiDescribeEventBody,
   AiDescribeEventResponse,
 } from "@workspace/api-zod";
-import { isAiAvailable, describeEventWithAI } from "../lib/ai-campaign";
+import { isAiAvailable, describeEventWithAI, orgAiConfigFrom } from "../lib/ai-campaign";
 
 const router: IRouter = Router();
 
@@ -628,12 +628,7 @@ router.post("/organizations/:orgId/events/ai-describe", async (req, res): Promis
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
-  const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {
-    provider: orgRow.aiProvider,
-    apiKey: orgRow.aiApiKey ?? "",
-    model: orgRow.aiModel ?? undefined,
-    baseUrl: orgRow.aiBaseUrl ?? undefined,
-  } : null;
+  const orgAiConfig = orgAiConfigFrom(orgRow);
 
   if (!isAiAvailable(orgAiConfig)) {
     res.status(400).json({

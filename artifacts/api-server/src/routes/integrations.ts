@@ -5,6 +5,7 @@ import { eq, and, count } from "drizzle-orm";
 import { getPlan, assertWithinLimit, PlanLimitError } from "../lib/plans";
 import ical from "node-ical";
 import { safeFetchText, UnsafeUrlError } from "../lib/ssrf-guard";
+import { decryptMetadata, encryptMetadata, mergeMetadataSecrets, redactMetadata } from "../lib/secrets";
 
 const router = Router();
 
@@ -105,7 +106,8 @@ router.get("/organizations/:orgId/integrations", async (req, res) => {
       .select()
       .from(integrationsTable)
       .where(eq(integrationsTable.organizationId, orgId));
-    res.json(integrations);
+    // Credentials never leave the server; the UI gets a "<key>Set" flag instead.
+    res.json(integrations.map((i) => ({ ...i, metadata: redactMetadata(i.metadata) })));
   } catch (err) {
     req.log.error(err);
     res.status(500).json({ error: "Failed to list integrations" });
@@ -130,22 +132,25 @@ router.post("/organizations/:orgId/integrations", async (req, res) => {
       );
 
     if (existing.length > 0) {
-      // Update existing
+      // A re-save echoes back redacted credentials; keep the stored ones.
+      const merged = encryptMetadata(
+        mergeMetadataSecrets(metadata, existing[0].metadata),
+      );
       const [updated] = await db
         .update(integrationsTable)
-        .set({ status: "connected", accountName, accountId, metadata })
+        .set({ status: "connected", accountName, accountId, metadata: merged })
         .where(eq(integrationsTable.id, existing[0].id))
         .returning();
-      res.json(updated);
+      res.json({ ...updated, metadata: redactMetadata(updated.metadata) });
       return;
     }
 
     const [integration] = await db
       .insert(integrationsTable)
-      .values({ organizationId: orgId, platform, platformType, accountName, accountId, metadata, status: "connected" })
+      .values({ organizationId: orgId, platform, platformType, accountName, accountId, metadata: encryptMetadata(metadata), status: "connected" })
       .returning();
 
-    res.status(201).json(integration);
+    res.status(201).json({ ...integration, metadata: redactMetadata(integration.metadata) });
   } catch (err) {
     req.log.error(err);
     res.status(500).json({ error: "Failed to connect integration" });
@@ -163,7 +168,7 @@ router.post("/organizations/:orgId/integrations/gohighlevel/preview", async (req
     );
     if (!integration) { res.status(404).json({ error: "GHL integration not connected" }); return; }
 
-    const meta = (integration.metadata as Record<string, string>) ?? {};
+    const meta = decryptMetadata(integration.metadata) as Record<string, string>;
     const apiKey = meta.apiKey;
     const locationId = meta.locationId;
     if (!apiKey || !locationId) { res.status(400).json({ error: "Missing GHL credentials" }); return; }
@@ -190,7 +195,7 @@ router.post("/organizations/:orgId/integrations/gohighlevel/import", async (req,
     );
     if (!integration) { res.status(404).json({ error: "GHL integration not connected" }); return; }
 
-    const meta = (integration.metadata as Record<string, string>) ?? {};
+    const meta = decryptMetadata(integration.metadata) as Record<string, string>;
     const apiKey = meta.apiKey;
     const locationId = meta.locationId;
     if (!apiKey || !locationId) { res.status(400).json({ error: "Missing GHL credentials" }); return; }
@@ -375,7 +380,7 @@ export async function syncRsvpToGHL(
     );
     if (!integration) return; // GHL not connected — skip silently
 
-    const meta = (integration.metadata as Record<string, string>) ?? {};
+    const meta = decryptMetadata(integration.metadata) as Record<string, string>;
     const apiKey = meta.apiKey;
     const locationId = meta.locationId;
     if (!apiKey || !locationId) return;
@@ -424,7 +429,7 @@ export async function syncRsvpToCustomCRM(
     );
     if (!integration) return;
 
-    const meta = (integration.metadata as Record<string, string>) ?? {};
+    const meta = decryptMetadata(integration.metadata) as Record<string, string>;
     const webhookUrl = meta.webhookUrl;
     if (!webhookUrl) return;
 
@@ -557,7 +562,7 @@ router.get("/organizations/:orgId/calendar/events", async (req, res) => {
       integrations
         .filter(i => calendarPlatforms.includes(i.platform))
         .map(async (integration) => {
-          const meta = (integration.metadata as Record<string, string>) ?? {};
+          const meta = decryptMetadata(integration.metadata) as Record<string, string>;
           const calendarUrl = meta.calendarUrl;
           if (!calendarUrl) return;
 

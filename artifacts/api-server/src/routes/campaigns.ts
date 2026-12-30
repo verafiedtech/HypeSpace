@@ -5,7 +5,7 @@ import { getPlan } from "../lib/plans";
 import { sendEmail } from "../lib/email";
 import { getAppBaseUrl } from "../lib/app-url";
 import sanitizeHtml from "sanitize-html";
-import { isAiAvailable, generateCampaignWithAI, rewriteHtmlWithAI, generateSubjectVariantsWithAI } from "../lib/ai-campaign";
+import { isAiAvailable, generateCampaignWithAI, rewriteHtmlWithAI, generateSubjectVariantsWithAI, orgAiConfigFrom } from "../lib/ai-campaign";
 
 const sanitizeOpts: sanitizeHtml.IOptions = {
   allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "style", "head", "meta", "link", "center", "font"]),
@@ -318,13 +318,7 @@ router.post("/organizations/:orgId/campaigns/ai-generate", async (req, res): Pro
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
   const orgName = orgRow?.name ?? "HypeSpace Events";
 
-  // Build org AI config from DB
-  const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {
-    provider: orgRow.aiProvider,
-    apiKey: orgRow.aiApiKey ?? "",
-    model: orgRow.aiModel ?? undefined,
-    baseUrl: orgRow.aiBaseUrl ?? undefined,
-  } : null;
+  const orgAiConfig = orgAiConfigFrom(orgRow);
 
   // AI generation is mandatory — no template fallback (plan 260417-oz0).
   if (!isAiAvailable(orgAiConfig)) {
@@ -404,12 +398,7 @@ router.post("/organizations/:orgId/campaigns/ai-generate-image", async (req, res
     eventDescription = event.description ?? "";
   }
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
-  const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {
-    provider: orgRow.aiProvider,
-    apiKey: orgRow.aiApiKey ?? "",
-    model: orgRow.aiModel ?? undefined,
-    baseUrl: orgRow.aiBaseUrl ?? undefined,
-  } : null;
+  const orgAiConfig = orgAiConfigFrom(orgRow);
 
   try {
     const result = await generateCampaignImage({
@@ -443,12 +432,7 @@ router.post("/organizations/:orgId/campaigns/ai-rewrite", async (req, res): Prom
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
-  const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {
-    provider: orgRow.aiProvider,
-    apiKey: orgRow.aiApiKey ?? "",
-    model: orgRow.aiModel ?? undefined,
-    baseUrl: orgRow.aiBaseUrl ?? undefined,
-  } : null;
+  const orgAiConfig = orgAiConfigFrom(orgRow);
 
   if (!isAiAvailable(orgAiConfig)) {
     res.status(400).json({
@@ -485,12 +469,7 @@ router.post("/organizations/:orgId/campaigns/ai-subject-variants", async (req, r
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
   const [orgRow] = await db.select().from(organizationsTable).where(eq(organizationsTable.id, orgId));
-  const orgAiConfig = orgRow?.aiProvider && orgRow.aiProvider !== "none" ? {
-    provider: orgRow.aiProvider,
-    apiKey: orgRow.aiApiKey ?? "",
-    model: orgRow.aiModel ?? undefined,
-    baseUrl: orgRow.aiBaseUrl ?? undefined,
-  } : null;
+  const orgAiConfig = orgAiConfigFrom(orgRow);
 
   if (!isAiAvailable(orgAiConfig)) {
     res.status(400).json({
