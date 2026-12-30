@@ -76,6 +76,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authData, impersonation.isImpersonating]);
 
+  // The state above is written by an effect, which runs AFTER the render in
+  // which isLoading first turns false. A guard that reads "not loading and no
+  // user" during that one render sends a signed-in person to /login, so a hard
+  // refresh of any page logged you out. Reading straight from the query as
+  // well closes that gap; the state still carries login, org switching and
+  // impersonation.
+  const derivedUser: User | null = authData
+    ? { id: authData.id, email: authData.email, username: authData.name }
+    : null;
+  const effectiveUser = user ?? derivedUser;
+  const effectiveOrgs = orgs.length > 0 ? orgs : (authData?.orgs ?? []);
+  const effectiveActiveOrgId = activeOrgId || (impersonation.isImpersonating ? activeOrgId : authData?.activeOrgId ?? 0);
+  const effectiveOnboarding = onboardingCompletedAt ?? authData?.onboardingCompletedAt ?? null;
+
   const refreshOnboarding = () => {
     queryClient.invalidateQueries({ queryKey: ["auth_status"] });
   };
@@ -128,10 +142,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user,
-        orgs,
-        activeOrgId,
-        onboardingCompletedAt,
+        user: effectiveUser,
+        orgs: effectiveOrgs,
+        activeOrgId: effectiveActiveOrgId,
+        onboardingCompletedAt: effectiveOnboarding,
         impersonation,
         isLoading,
         login,
