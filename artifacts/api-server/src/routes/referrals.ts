@@ -47,12 +47,21 @@ function recentMonths(n: number, from: Date = new Date()): string[] {
   return out;
 }
 
+/**
+ * A raw `max(timestamp)` comes back from the driver as a string, not a Date,
+ * because drizzle only applies a column's parser to that column. Going
+ * through Date here means the caller does not have to know which it got.
+ */
+function asIso(value: Date | string | null | undefined): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
 function formatSource(row: {
   id: number; companyId: number; status: string; ownerUserId: number | null;
   territory: string | null; notes: string | null; firstReferredAt: Date | null; createdAt: Date;
 }, extra: {
   companyName?: string; address?: string | null; city?: string | null; category?: string | null;
-  phone?: string | null; ownerName?: string | null; lastVisitAt?: Date | null;
+  phone?: string | null; ownerName?: string | null; lastVisitAt?: Date | string | null;
   visitCount?: number; patients?: number; revenue?: string | number;
 } = {}) {
   return {
@@ -69,7 +78,7 @@ function formatSource(row: {
     territory: row.territory,
     notes: row.notes,
     visitCount: extra.visitCount ?? 0,
-    lastVisitAt: extra.lastVisitAt ? extra.lastVisitAt.toISOString() : null,
+    lastVisitAt: asIso(extra.lastVisitAt),
     patients: extra.patients ?? 0,
     revenue: Number(extra.revenue ?? 0),
     firstReferredAt: row.firstReferredAt ? row.firstReferredAt.toISOString() : null,
@@ -122,14 +131,14 @@ router.get("/organizations/:orgId/referral-sources", async (req, res): Promise<v
     .offset(offset);
 
   const companyIds = rows.map((r) => r.source.companyId);
-  const visitStats = new Map<number, { count: number; last: Date }>();
+  const visitStats = new Map<number, { count: number; last: Date | string }>();
   const referralStats = new Map<number, { patients: number; revenue: number }>();
   if (companyIds.length > 0) {
     const vs = await db
       .select({
         companyId: visitsTable.companyId,
         count: sql<number>`count(*)::int`,
-        last: sql<Date>`max(${visitsTable.visitedAt})`,
+        last: sql<Date | string>`max(${visitsTable.visitedAt})`,
       })
       .from(visitsTable)
       .where(and(eq(visitsTable.organizationId, orgId), inArray(visitsTable.companyId, companyIds)))

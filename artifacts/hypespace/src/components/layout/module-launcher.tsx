@@ -18,20 +18,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
+import { FALLBACK_MODULE_ICON, MODULE_ICONS } from "@/lib/module-icons";
 import { useModules, type AppModule } from "@/hooks/use-modules";
 
 /** Icon names the server may send, resolved client-side. */
-const ICONS: Record<string, LucideIcon> = {
-  Calendar,
-  CalendarDays,
-  LayoutDashboard,
-  Mail,
-  Share2,
-  Boxes,
-};
+const ICONS = MODULE_ICONS;
 
 function ModuleRow({ mod }: { mod: AppModule }) {
-  const Icon = ICONS[mod.icon] ?? Boxes;
+  const Icon = ICONS[mod.icon] ?? FALLBACK_MODULE_ICON;
   const open = mod.status === "active" || mod.status === "read_only";
 
   const body = (

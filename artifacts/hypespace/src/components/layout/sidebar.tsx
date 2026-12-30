@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/components/auth-provider";
 import { useModules } from "@/hooks/use-modules";
+import { FALLBACK_MODULE_ICON, MODULE_ICONS } from "@/lib/module-icons";
 import { ModuleLauncher } from "./module-launcher";
 import {
   DropdownMenu,
@@ -28,18 +29,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-// Pages belonging to a module are shown only while that module is licensed;
-// the rest are platform core and always present.
-const moduleNavItems: Record<string, { href: string; label: string; icon: typeof Calendar }[]> = {
-  events: [
-    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/events", label: "Events", icon: Calendar },
-    { href: "/calendar", label: "Calendar", icon: CalendarDays },
-    { href: "/campaigns", label: "Campaigns", icon: Mail },
-    { href: "/social", label: "Social Posts", icon: Share2 },
-  ],
-};
-
+// A module's pages come from the server's catalogue, so a new module appears
+// in the sidebar without a second list to keep in step here. Core pages below
+// belong to no module and are always present.
 const coreNavItems = [
   { href: "/contacts", label: "Contacts", icon: Contact },
   { href: "/team", label: "Team", icon: Users },
@@ -53,7 +45,15 @@ export function Sidebar() {
   const { modules, canOpen } = useModules();
 
   const navItems = [
-    ...modules.filter((m) => canOpen(m.key)).flatMap((m) => moduleNavItems[m.key] ?? []),
+    ...modules
+      .filter((m) => canOpen(m.key))
+      .flatMap((m) =>
+        m.nav.map((item) => ({
+          href: item.path,
+          label: item.label,
+          icon: MODULE_ICONS[item.icon] ?? FALLBACK_MODULE_ICON,
+        })),
+      ),
     ...coreNavItems,
   ];
 

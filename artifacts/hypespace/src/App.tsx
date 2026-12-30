@@ -29,6 +29,10 @@ import CalendarPage from "@/pages/calendar";
 import PublicEvent from "@/pages/public-event";
 import Unsubscribe from "@/pages/unsubscribe";
 import ContactList from "@/pages/contacts/contact-list";
+import ReferralList from "@/pages/referrals/referral-list";
+import ReferralDetail from "@/pages/referrals/referral-detail";
+import VisitLog from "@/pages/referrals/visit-log";
+import Territory from "@/pages/referrals/territory";
 import ContactDetail from "@/pages/contacts/contact-detail";
 import About from "@/pages/about";
 import Careers from "@/pages/careers";
@@ -43,6 +47,10 @@ function SetupRedirect() {
 
 function Events({ children }: { children: ReactNode }) {
   return <ModuleGate module="events">{children}</ModuleGate>;
+}
+
+function Referrals({ children }: { children: ReactNode }) {
+  return <ModuleGate module="referrals">{children}</ModuleGate>;
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -91,6 +99,12 @@ function Router() {
             <Route path="/campaigns/:id/edit"><Events><CampaignEdit /></Events></Route>
             <Route path="/social"><Events><SocialList /></Events></Route>
             {/* Platform core — available whatever modules the org has */}
+            {/* Referrals module — licensed separately from events */}
+            <Route path="/referrals"><Referrals><ReferralList /></Referrals></Route>
+            <Route path="/referrals/:id"><Referrals><ReferralDetail /></Referrals></Route>
+            <Route path="/visits"><Referrals><VisitLog /></Referrals></Route>
+            <Route path="/territory"><Referrals><Territory /></Referrals></Route>
+
             <Route path="/contacts" component={ContactList} />
             <Route path="/contacts/:id" component={ContactDetail} />
             <Route path="/team" component={TeamList} />

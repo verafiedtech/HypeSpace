@@ -326,6 +326,31 @@ test("one org cannot see another's referral sources or visits", async () => {
   assert.equal(byId.status, 404, "an id from another org is not found, not fetched");
 });
 
+test("the list shows a practice with its visit recency and production", async () => {
+  const org = await seedOrg("listing");
+  const as = await signIn(url, org.email);
+  const source = await as("POST", `/organizations/${org.orgId}/referral-sources`, {
+    companyName: "Listed Dental", city: "Leeds", territory: "North",
+  });
+  await as("POST", `/organizations/${org.orgId}/visits`, { companyId: source.body.companyId });
+  await as("PUT", `/organizations/${org.orgId}/referrals`, {
+    companyId: source.body.companyId, month: thisMonth(), patients: 3, revenue: 4500,
+  });
+
+  const list = await as("GET", `/organizations/${org.orgId}/referral-sources`);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.equal(list.body.total, 1);
+  const row = list.body.sources[0];
+  assert.equal(row.companyName, "Listed Dental");
+  assert.equal(row.city, "Leeds");
+  assert.equal(row.territory, "North");
+  assert.equal(row.visitCount, 1);
+  assert.ok(row.lastVisitAt && !Number.isNaN(Date.parse(row.lastVisitAt)), "the list carries a usable visit date");
+  assert.equal(row.patients, 3);
+  assert.equal(row.revenue, 4500);
+  assert.equal(row.status, "active");
+});
+
 test("attribution lines the calls up against what came back, and names the practices nobody has visited", async () => {
   const org = await seedOrg("attribution");
   const as = await signIn(url, org.email);
