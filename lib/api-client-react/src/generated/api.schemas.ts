@@ -43,6 +43,7 @@ export interface Organization {
   fromEmail?: string | null;
   replyToEmail?: string | null;
   emailFooterText?: string | null;
+  postalAddress?: string | null;
   aiProvider?: string | null;
   aiApiKey?: string | null;
   aiModel?: string | null;
@@ -64,6 +65,7 @@ export interface UpdateOrganizationBody {
   fromEmail?: string | null;
   replyToEmail?: string | null;
   emailFooterText?: string | null;
+  postalAddress?: string | null;
   aiProvider?: string | null;
   aiApiKey?: string | null;
   aiModel?: string | null;

@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { db, integrationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
+import { decryptMetadata } from "./secrets";
 
 let testAccountPromise: Promise<nodemailer.SentMessageInfo> | null = null;
 
@@ -43,7 +44,7 @@ async function getOrgSmtpConfig(orgId: number): Promise<SmtpConfig | null> {
       )
       .limit(1);
     if (!row?.metadata) return null;
-    const m = row.metadata as Record<string, unknown>;
+    const m = decryptMetadata(row.metadata);
     if (!m.host || !m.user || !m.pass) return null;
     return {
       host: String(m.host),
@@ -58,6 +59,16 @@ async function getOrgSmtpConfig(orgId: number): Promise<SmtpConfig | null> {
   }
 }
 
+/**
+ * requireTLS stops SMTP credentials crossing a network in the clear. A relay
+ * on this machine never crosses one, and local relays (postfix on localhost,
+ * a mail container in the same compose file) usually offer no TLS at all, so
+ * demanding it there only breaks the send.
+ */
+function isLoopbackHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+}
+
 async function getTransporter(orgId?: number) {
   // 1. Check org-specific SMTP config
   if (orgId) {
@@ -68,7 +79,7 @@ async function getTransporter(orgId?: number) {
           host: orgSmtp.host,
           port: orgSmtp.port,
           secure: orgSmtp.port === 465,
-          requireTLS: orgSmtp.port !== 465,
+          requireTLS: orgSmtp.port !== 465 && !isLoopbackHost(orgSmtp.host),
           auth: { user: orgSmtp.user, pass: orgSmtp.pass },
         }),
         from: `"${orgSmtp.fromName}" <${orgSmtp.fromEmail}>`,
@@ -87,7 +98,7 @@ async function getTransporter(orgId?: number) {
 
   if (host && user && pass) {
     return {
-      transporter: nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465, auth: { user, pass } }),
+      transporter: nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465 && !isLoopbackHost(host), auth: { user, pass } }),
       from: `"${fromName}" <${fromEmail}>`,
       preview: false,
     };
@@ -388,4 +399,42 @@ export async function sendEmail(opts: {
   }
 
   return { messageId: info.messageId, previewUrl };
+}
+
+/**
+ * The unsubscribe footer every guest-facing email carries. One link per
+ * person, so unsubscribing holds across every event and module.
+ *
+ * NOTE: US CAN-SPAM also requires a physical postal address in commercial
+ * email. Organizations have nowhere to store one yet, so that is still
+ * outstanding — see the audit.
+ */
+export function unsubscribeBlock(
+  opts: { url: string | null; orgName?: string | null; postalAddress?: string | null },
+): { html: string; text: string } {
+  // The postal address alone is still worth a footer: CAN-SPAM requires it
+  // whether or not this particular recipient has an unsubscribe link.
+  if (!opts.url && !opts.postalAddress) return { html: "", text: "" };
+  const who = opts.orgName ? escapeHtml(opts.orgName) : "this organiser";
+
+  const whyHtml = opts.url
+    ? `You are receiving this because you signed up with ${who}.
+        <a href="${opts.url}" style="color:#8b8ba7;">Unsubscribe from these emails</a>.`
+    : `You are receiving this because you signed up with ${who}.`;
+  const whyText = opts.url
+    ? `You are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.\nUnsubscribe: ${opts.url}`
+    : `You are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.`;
+
+  // One line, so a multi-line address does not break the footer's layout.
+  const address = opts.postalAddress?.replace(/\s*\n\s*/g, ", ").trim();
+  const addressHtml = address ? `<br />${escapeHtml(address)}` : "";
+  const addressText = address ? `\n${address}` : "";
+
+  return {
+    html: `<hr style="border:none;border-top:1px solid #e9e4f0;margin:28px 0 14px;" />
+      <p style="color:#8b8ba7;font-size:12px;line-height:1.6;margin:0;">
+        ${whyHtml}${addressHtml}
+      </p>`,
+    text: `\n\n—\n${whyText}${addressText}`,
+  };
 }

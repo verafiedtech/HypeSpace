@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { grantDefaultModules } from "../lib/licences";
 import { db, usersTable, organizationsTable, teamMembersTable, passwordResetTokensTable } from "@workspace/db";
 import { eq, asc, gt, and, isNull } from "drizzle-orm";
 import { GetMeResponse } from "@workspace/api-zod";
@@ -165,6 +166,8 @@ router.post("/auth/register", async (req, res): Promise<void> => {
     userId: newUser.id,
     role: "owner",
   });
+
+  await grantDefaultModules(org.id);
 
   // Generate verification token and send verification email (SEC-02)
   const verificationToken = crypto.randomBytes(32).toString("hex");

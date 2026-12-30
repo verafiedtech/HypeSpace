@@ -8,6 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "start:prod": "cross-env PORT=8080 NODE_ENV=production node --enable-source-maps ./dist/index.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

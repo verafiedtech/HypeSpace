@@ -23,9 +23,12 @@ type AuthContextType = {
   onboardingCompletedAt: string | null;
   impersonation: ImpersonationState;
   isLoading: boolean;
+  /** True while the session is still being read; a guard must wait, not redirect. */
+  isAuthPending: boolean;
   login: (user: User, orgs: OrgSummary[], activeOrgId: number) => void;
   logout: () => void;
   switchOrg: (orgId: number) => void;
+  refreshSession: () => Promise<void>;
   startImpersonation: (targetOrgId: number) => void;
   stopImpersonation: () => void;
   refreshOnboarding: () => void;
@@ -46,7 +49,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     originalOrgId: null,
   });
 
-  const { data: authData, isLoading } = useQuery({
+  const { data: authData, isLoading, isFetching } = useQuery({
     queryKey: ["auth_status"],
     queryFn: async () => {
       const res = await fetch(`${BASE}/api/auth/me`, { credentials: "include" });
@@ -76,9 +79,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authData, impersonation.isImpersonating]);
 
+  // The state above is written by an effect, which runs AFTER the render in
+  // which isLoading first turns false. A guard that reads "not loading and no
+  // user" during that one render sends a signed-in person to /login, so a hard
+  // refresh of any page logged you out. Reading straight from the query as
+  // well closes that gap; the state still carries login, org switching and
+  // impersonation.
+  const derivedUser: User | null = authData
+    ? { id: authData.id, email: authData.email, username: authData.name }
+    : null;
+  const effectiveUser = user ?? derivedUser;
+  const effectiveOrgs = orgs.length > 0 ? orgs : (authData?.orgs ?? []);
+  const effectiveActiveOrgId = activeOrgId || (impersonation.isImpersonating ? activeOrgId : authData?.activeOrgId ?? 0);
+  const effectiveOnboarding = onboardingCompletedAt ?? authData?.onboardingCompletedAt ?? null;
+
   const refreshOnboarding = () => {
     queryClient.invalidateQueries({ queryKey: ["auth_status"] });
   };
+
+  /**
+   * Re-reads the session from the server and resolves once it is in the cache.
+   *
+   * Signing in happens outside this provider, so without this the cached
+   * "signed out" answer from the login page's own load survives the login and
+   * RequireAuth sends the person straight back to /login. Awaiting the refetch
+   * before navigating is what makes the redirect land.
+   */
+  const refreshSession = () => queryClient.refetchQueries({ queryKey: ["auth_status"] });
+
+  /**
+   * True while we still do not know who the viewer is.
+   *
+   * `isLoading` alone is only true on the very first load, so during any
+   * refetch — signing in being the one that matters — a guard reading it sees
+   * "finished loading, nobody here" and redirects a person who has just
+   * authenticated straight back to the login page. Nobody is sent away while
+   * the question is still outstanding.
+   */
+  const isAuthPending = isLoading || (isFetching && !effectiveUser);
 
   const login = (newUser: User, newOrgs: OrgSummary[], newActiveOrgId: number) => {
     setUser(newUser);
@@ -128,18 +166,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user,
-        orgs,
-        activeOrgId,
-        onboardingCompletedAt,
+        user: effectiveUser,
+        orgs: effectiveOrgs,
+        activeOrgId: effectiveActiveOrgId,
+        onboardingCompletedAt: effectiveOnboarding,
         impersonation,
         isLoading,
+        isAuthPending,
         login,
         logout,
         switchOrg,
         startImpersonation,
         stopImpersonation,
         refreshOnboarding,
+        refreshSession,
       }}
     >
       {children}

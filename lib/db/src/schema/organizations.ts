@@ -16,6 +16,10 @@ export const organizationsTable = pgTable("organizations", {
   fromEmail: text("from_email"),
   replyToEmail: text("reply_to_email"),
   emailFooterText: text("email_footer_text"),
+  // The sender's physical postal address. CAN-SPAM requires one in every
+  // commercial email, so bulk sends refuse to run without it rather than
+  // sending something the organization could be fined for.
+  postalAddress: text("postal_address"),
   // AI provider config — encrypted in production, stored as JSON
   aiProvider: text("ai_provider").default("none"), // none | anthropic | gemini | openai | ollama
   aiApiKey: text("ai_api_key"), // encrypted API key

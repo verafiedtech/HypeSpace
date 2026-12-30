@@ -1,5 +1,8 @@
 import { Router, type IRouter } from "express";
-import { db, remindersTable, guestsTable, eventsTable } from "@workspace/db";
+import { db, remindersTable, guestsTable, eventsTable, organizationsTable } from "@workspace/db";
+import { filterByConsent, unsubscribeTokensByEmail, unsubscribeUrl } from "../lib/contacts";
+import { unsubscribeBlock } from "../lib/email";
+import { getAppBaseUrl } from "../lib/app-url";
 import { eq, and } from "drizzle-orm";
 import { sendEmail } from "../lib/email";
 import {
@@ -88,9 +91,16 @@ router.post("/organizations/:orgId/events/:eventId/reminders/:reminderId/send", 
   // Get all eligible guests (invited or confirmed)
   const guests = await db.select().from(guestsTable)
     .where(eq(guestsTable.eventId, eventId));
-  const eligible = guests.filter(g => g.status === "invited" || g.status === "confirmed");
+  const invited = guests.filter(g => g.status === "invited" || g.status === "confirmed");
+
+  // Anyone who unsubscribed is dropped before a single message is built.
+  const { allowed: eligible, suppressed } = await filterByConsent(orgId, invited);
+  const [org] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+  const tokens = await unsubscribeTokensByEmail(orgId, eligible.map(g => g.email));
+  const baseUrl = getAppBaseUrl(req);
 
   for (const guest of eligible) {
+    const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name, postalAddress: org?.postalAddress });
     await sendEmail({
       to: guest.email,
       toName: guest.name,
@@ -98,8 +108,9 @@ router.post("/organizations/:orgId/events/:eventId/reminders/:reminderId/send", 
       html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
         <h2 style="color:#1a0533;">${escapeHtml(reminder.subject)}</h2>
         <p style="color:#4a4a6a;line-height:1.7;white-space:pre-wrap;">${escapeHtml(reminder.message)}</p>
+        ${footer.html}
       </div>`,
-      text: reminder.message,
+      text: reminder.message + footer.text,
       orgId,
     });
   }
@@ -110,7 +121,7 @@ router.post("/organizations/:orgId/events/:eventId/reminders/:reminderId/send", 
     .where(eq(remindersTable.id, reminderId))
     .returning();
 
-  res.json({ ...formatReminder(updated), recipientCount: eligible.length });
+  res.json({ ...formatReminder(updated), recipientCount: eligible.length, suppressedCount: suppressed.length });
 });
 
 router.delete("/organizations/:orgId/events/:eventId/reminders/:reminderId", async (req, res): Promise<void> => {

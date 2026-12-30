@@ -1,7 +1,9 @@
 import { db, campaignsTable, activityTable, organizationsTable, remindersTable, guestsTable, eventsTable } from "@workspace/db";
 import { and, eq, lte, isNotNull, ne } from "drizzle-orm";
 import { getPlan } from "./plans";
-import { sendEmail } from "./email";
+import { sendEmail, unsubscribeBlock } from "./email";
+import { filterByConsent, unsubscribeTokensByEmail, unsubscribeUrl } from "./contacts";
+import { getAppBaseUrl } from "./app-url";
 import { logger } from "./logger";
 
 const INTERVAL_MS = 60_000; // check every 60 seconds
@@ -121,8 +123,15 @@ async function processDueReminders(): Promise<void> {
         return g.status !== "declined";
       });
 
+      // A scheduled send honours unsubscribes exactly as a manual one does.
+      const { allowed, suppressed } = await filterByConsent(orgId, eligible);
+      const [org] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+      const tokens = await unsubscribeTokensByEmail(orgId, allowed.map((g) => g.email));
+      const baseUrl = getAppBaseUrl();
+
       // Send to each guest (pass orgId so getTransporter() resolves the org's SMTP, not Ethereal)
-      for (const guest of eligible) {
+      for (const guest of allowed) {
+        const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name, postalAddress: org?.postalAddress });
         await sendEmail({
           to: guest.email,
           toName: guest.name,
@@ -130,12 +139,16 @@ async function processDueReminders(): Promise<void> {
           html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
             <h2 style="color:#1a0533;">${escapeHtml(reminder.subject)}</h2>
             <p style="color:#4a4a6a;line-height:1.7;white-space:pre-wrap;">${escapeHtml(reminder.message)}</p>
+            ${footer.html}
           </div>`,
-          text: reminder.message,
+          text: reminder.message + footer.text,
           orgId,
         }).catch((err) => {
           logger.error({ err, reminderId: reminder.id, guest: guest.email }, "Reminder email failed");
         });
+      }
+      if (suppressed.length > 0) {
+        logger.info({ reminderId: reminder.id, suppressed: suppressed.length }, "Reminder recipients skipped: unsubscribed");
       }
 
       // Mark sent AFTER the loop. Note: matches the campaign scheduler's "mark sent unconditionally
@@ -147,7 +160,7 @@ async function processDueReminders(): Promise<void> {
         .set({ status: "sent", sentAt: new Date() })
         .where(eq(remindersTable.id, reminder.id));
 
-      logger.info({ reminderId: reminder.id, recipientCount: eligible.length, orgId }, "Scheduled reminder sent");
+      logger.info({ reminderId: reminder.id, recipientCount: allowed.length, orgId }, "Scheduled reminder sent");
     } catch (err) {
       logger.error({ err, reminderId: reminder.id }, "Scheduler: failed to send reminder");
       // Intentionally do NOT mark sent here — leave status pending so the next tick retries.

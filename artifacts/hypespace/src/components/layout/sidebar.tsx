@@ -6,6 +6,7 @@ import {
   Mail,
   Share2,
   Users,
+  Contact,
   Settings,
   UserCircle,
   LogOut,
@@ -18,6 +19,9 @@ import iconSrc from "@assets/hs_icon_1775759732610.png";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/components/auth-provider";
+import { useModules } from "@/hooks/use-modules";
+import { FALLBACK_MODULE_ICON, MODULE_ICONS } from "@/lib/module-icons";
+import { ModuleLauncher } from "./module-launcher";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,12 +29,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/events", label: "Events", icon: Calendar },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/campaigns", label: "Campaigns", icon: Mail },
-  { href: "/social", label: "Social Posts", icon: Share2 },
+// A module's pages come from the server's catalogue, so a new module appears
+// in the sidebar without a second list to keep in step here. Core pages below
+// belong to no module and are always present.
+const coreNavItems = [
+  { href: "/contacts", label: "Contacts", icon: Contact },
   { href: "/team", label: "Team", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/profile", label: "Account", icon: UserCircle },
@@ -39,6 +42,20 @@ const navItems = [
 export function Sidebar() {
   const [location, setLocation] = useLocation();
   const { orgs, activeOrgId, switchOrg } = useAuth();
+  const { modules, canOpen } = useModules();
+
+  const navItems = [
+    ...modules
+      .filter((m) => canOpen(m.key))
+      .flatMap((m) =>
+        m.nav.map((item) => ({
+          href: item.path,
+          label: item.label,
+          icon: MODULE_ICONS[item.icon] ?? FALLBACK_MODULE_ICON,
+        })),
+      ),
+    ...coreNavItems,
+  ];
 
   const onLogout = async () => {
     const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -118,8 +135,11 @@ export function Sidebar() {
               <Link href="/dashboard" className="flex justify-center mb-6">
                 <img src={logoSrc} alt="HypeSpace Logo" className="h-10 object-contain" />
               </Link>
-              <div className="mb-4">
+              <div className="mb-2">
                 <OrgSwitcher />
+              </div>
+              <div className="mb-4">
+                <ModuleLauncher />
               </div>
               <div className="flex-1">
                 <NavLinks />
@@ -141,8 +161,12 @@ export function Sidebar() {
           <img src={logoSrc} alt="HypeSpace Logo" className="h-9 object-contain" />
         </Link>
 
-        <div className="mb-4">
+        <div className="mb-2">
           <OrgSwitcher />
+        </div>
+
+        <div className="mb-4">
+          <ModuleLauncher />
         </div>
 
         <div className="flex-1">

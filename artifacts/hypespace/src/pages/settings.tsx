@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ModuleSubscriptions } from "@/components/module-subscriptions";
 import {
   Building,
   CreditCard,
@@ -806,7 +807,7 @@ function PlatformCard({ platform, connected, onConnect, onDisconnect, onImport, 
         {connected && connected.metadata && (
           <div className="p-2 bg-muted/50 rounded-md text-xs font-mono text-muted-foreground truncate">
             {Object.entries(connected.metadata)
-              .filter(([k]) => !k.toLowerCase().includes("secret") && !k.toLowerCase().includes("token") && !k.toLowerCase().includes("key"))
+              .filter(([k]) => !/secret|token|key|pass/i.test(k) && !/Set$/.test(k))
               .slice(0, 2)
               .map(([k, v]) => `${k}: ${v}`)
               .join(" · ")}
@@ -1021,6 +1022,7 @@ const brandingSchema = z.object({
   fromEmail: z.string().email("Must be a valid email").optional().or(z.literal("")),
   replyToEmail: z.string().email("Must be a valid email").optional().or(z.literal("")),
   emailFooterText: z.string().optional(),
+  postalAddress: z.string().optional(),
 });
 type BrandingFormValues = z.infer<typeof brandingSchema>;
 
@@ -1801,6 +1803,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
       fromEmail: "",
       replyToEmail: "",
       emailFooterText: "",
+      postalAddress: "",
     },
   });
 
@@ -1813,6 +1816,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
         fromEmail: org.fromEmail || "",
         replyToEmail: org.replyToEmail || "",
         emailFooterText: org.emailFooterText || "",
+        postalAddress: org.postalAddress || "",
       });
     }
   }, [org, form]);
@@ -1821,7 +1825,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
 
   const onSubmit = (data: BrandingFormValues) => {
     updateOrg.mutate(
-      { orgId, data: { logoUrl: data.logoUrl || null, primaryColor: data.primaryColor, accentColor: data.accentColor, fromEmail: data.fromEmail || null, replyToEmail: data.replyToEmail || null, emailFooterText: data.emailFooterText || null } },
+      { orgId, data: { logoUrl: data.logoUrl || null, primaryColor: data.primaryColor, accentColor: data.accentColor, fromEmail: data.fromEmail || null, replyToEmail: data.replyToEmail || null, emailFooterText: data.emailFooterText || null, postalAddress: data.postalAddress || null } },
       {
         onSuccess: () => {
           toast({ title: "Branding saved" });
@@ -2033,6 +2037,28 @@ export function BrandingTab({ orgId }: { orgId: number }) {
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="postalAddress"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Postal address</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder={"12 Example Street\nNashville, TN 37203"}
+                      className="resize-none min-h-[72px]"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    Added to the footer of every campaign and invitation. Commercial
+                    email must carry it by law, so campaigns will not send without one.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </CardContent>
         </Card>
 
@@ -2112,20 +2138,22 @@ export function AiSettingsTab({ orgId }: { orgId: number }) {
   const [baseUrl, setBaseUrl] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // The server never returns the key itself, only whether one is stored.
+  const keyStored = Boolean((org as Record<string, unknown> | undefined)?.aiKeySet);
 
   useEffect(() => {
     if (org && !loaded) {
-      setProvider((org as Record<string, unknown>).aiProvider as string ?? "none");
-      setApiKey((org as Record<string, unknown>).aiApiKey as string ?? "");
-      setModel((org as Record<string, unknown>).aiModel as string ?? "");
-      setBaseUrl((org as Record<string, unknown>).aiBaseUrl as string ?? "");
+      setProvider((org as unknown as Record<string, unknown>).aiProvider as string ?? "none");
+      setApiKey("");
+      setModel((org as unknown as Record<string, unknown>).aiModel as string ?? "");
+      setBaseUrl((org as unknown as Record<string, unknown>).aiBaseUrl as string ?? "");
       setLoaded(true);
     }
   }, [org, loaded]);
 
   const onSave = () => {
     updateOrg.mutate(
-      { orgId, data: { aiProvider: provider, aiApiKey: apiKey, aiModel: model || undefined, aiBaseUrl: baseUrl || undefined } as Record<string, unknown> },
+      { orgId, data: { aiProvider: provider, aiApiKey: apiKey || undefined, aiModel: model || undefined, aiBaseUrl: baseUrl || undefined } as Record<string, unknown> },
       {
         onSuccess: () => {
           toast({ title: "AI settings saved!" });
@@ -2172,13 +2200,16 @@ export function AiSettingsTab({ orgId }: { orgId: number }) {
         {provider !== "none" && (
           <>
             <div>
-              <label className="text-sm font-medium mb-1.5 block">API Key {provider === "ollama" && "(optional for local)"}</label>
+              <label className="text-sm font-medium mb-1.5 block">
+                API Key {provider === "ollama" && "(optional for local)"}
+                {keyStored && <span className="text-xs text-muted-foreground font-normal ml-1">(already saved — leave blank to keep it)</span>}
+              </label>
               <div className="flex gap-2">
                 <Input
                   type={showKey ? "text" : "password"}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={provider === "anthropic" ? "sk-ant-..." : provider === "openai" ? "sk-..." : provider === "gemini" ? "AIza..." : "Optional for local Ollama"}
+                  placeholder={keyStored ? "••••••••" : provider === "anthropic" ? "sk-ant-..." : provider === "openai" ? "sk-..." : provider === "gemini" ? "AIza..." : "Optional for local Ollama"}
                   className="flex-1"
                 />
                 <Button type="button" variant="outline" size="icon" onClick={() => setShowKey(!showKey)}>
@@ -2785,7 +2816,12 @@ export default function Settings() {
             )}
 
             {activeTab === "ai" && <AiSettingsTab orgId={orgId} />}
-            {activeTab === "billing" && <BillingTab orgId={orgId} />}
+            {activeTab === "billing" && (
+              <>
+                <ModuleSubscriptions orgId={orgId} />
+                <BillingTab orgId={orgId} />
+              </>
+            )}
           </div>
         </div>
       </div>
