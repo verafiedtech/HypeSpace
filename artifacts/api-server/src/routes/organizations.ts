@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, organizationsTable, teamMembersTable, eventsTable, usersTable } from "@workspace/db";
 import { eq, count, and, inArray } from "drizzle-orm";
 import { encryptSecret, REDACTED } from "../lib/secrets";
+import { grantDefaultModules } from "../lib/licences";
 import {
   ListOrganizationsResponse,
   CreateOrganizationBody,
@@ -70,6 +71,7 @@ router.post("/organizations", async (req, res): Promise<void> => {
   const userId = req.session.userId!; // requireAuth guarantees it
   const [org] = await db.insert(organizationsTable).values({ ...parsed.data, ownerId: userId }).returning();
   await db.insert(teamMembersTable).values({ userId, organizationId: org.id, role: "owner", status: "active", joinedAt: new Date() });
+  await grantDefaultModules(org.id);
   res.status(201).json(GetOrganizationResponse.parse(formatOrg(org, 1, 0)));
 });
 

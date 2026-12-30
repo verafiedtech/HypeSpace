@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startScheduler } from "./lib/scheduler";
+import { backfillDefaultModules } from "./lib/licences";
 
 const rawPort = process.env["PORT"];
 
@@ -24,4 +25,11 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
   startScheduler();
+
+  // Organizations that predate modules would otherwise find Events switched
+  // off. Only orgs with no licence row are touched, so a module an admin
+  // disabled stays disabled.
+  backfillDefaultModules()
+    .then((granted) => { if (granted > 0) logger.info({ granted }, "Granted default module licences"); })
+    .catch((err) => logger.error({ err }, "Module licence backfill failed"));
 });

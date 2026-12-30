@@ -1,7 +1,8 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
-import { db, teamMembersTable, eventsTable } from "@workspace/db";
+import { db, teamMembersTable, eventsTable, orgModulesTable } from "@workspace/db";
 import { isRole, requiredRole, roleAtLeast, type Role } from "../lib/roles";
+import { canRead, canWrite, effectiveStatus, moduleForPath } from "../lib/modules";
 import { and, eq } from "drizzle-orm";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -17,6 +18,7 @@ import integrationsRouter from "./integrations";
 import sendingDomainsRouter from "./sending-domains";
 import plansRouter from "./plans";
 import emailProviderRouter from "./email-provider";
+import modulesRouter from "./modules";
 import adminRouter from "./admin";
 import trackingRouter from "./tracking";
 
@@ -121,6 +123,34 @@ async function requireOrgMembership(req: Request, res: Response, next: NextFunct
     }
 
     req.orgMembership = { organizationId: orgId, memberId: membership.memberId, role, status: membership.status };
+
+    // Module licence: a module's routes need an active row in org_modules.
+    // Platform core (the org record, team, plan, integrations, settings) is
+    // not a module and skips this lookup entirely.
+    const mod = moduleForPath(req.path);
+    if (mod) {
+      const [licence] = await db
+        .select({ status: orgModulesTable.status, endsAt: orgModulesTable.endsAt, tier: orgModulesTable.tier })
+        .from(orgModulesTable)
+        .where(and(eq(orgModulesTable.organizationId, orgId), eq(orgModulesTable.module, mod.key)))
+        .limit(1);
+      const status = effectiveStatus(licence);
+      const isRead = req.method === "GET" || req.method === "HEAD";
+      if (!(isRead ? canRead(status) : canWrite(status))) {
+        res.status(403).json({
+          error: "MODULE_UNAVAILABLE",
+          message: status === "read_only"
+            ? `${mod.name} is read-only for this organization.`
+            : `${mod.name} is not enabled for this organization.`,
+          module: mod.key,
+          moduleName: mod.name,
+          status,
+        });
+        return;
+      }
+      req.moduleAccess = { module: mod.key, status, tier: licence?.tier ?? null };
+    }
+
     next();
   } catch (err) {
     next(err);
@@ -161,6 +191,7 @@ router.use(integrationsRouter);
 router.use(sendingDomainsRouter);
 router.use(plansRouter);
 router.use(emailProviderRouter);
+router.use(modulesRouter);
 router.use("/track", trackingRouter);
 router.use(adminRouter);
 

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import { ModuleGate } from "@/components/module-gate";
 
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
@@ -37,6 +38,10 @@ function SetupRedirect() {
   return <Redirect to={`/events/${id}`} />;
 }
 
+function Events({ children }: { children: ReactNode }) {
+  return <ModuleGate module="events">{children}</ModuleGate>;
+}
+
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   // While /api/auth/me is in flight, render nothing — avoids flashing /login
@@ -66,18 +71,20 @@ function Router() {
       <Route>
         <RequireAuth>
           <Switch>
-            <Route path="/dashboard" component={Dashboard} />
             <Route path="/onboarding" component={Onboarding} />
-            <Route path="/calendar" component={CalendarPage} />
-            <Route path="/events" component={EventList} />
+
+            {/* Events module — blocked in the app and the API without a licence */}
+            <Route path="/dashboard"><Events><Dashboard /></Events></Route>
+            <Route path="/calendar"><Events><CalendarPage /></Events></Route>
+            <Route path="/events"><Events><EventList /></Events></Route>
             <Route path="/events/new"><Redirect to="/events" /></Route>
             <Route path="/events/:id/setup"><SetupRedirect /></Route>
-            <Route path="/events/:id" component={EventDetail} />
-            <Route path="/events/:id/edit" component={EventEdit} />
-            <Route path="/campaigns" component={CampaignList} />
-            <Route path="/campaigns/ai" component={CampaignAi} />
-            <Route path="/campaigns/:id/edit" component={CampaignEdit} />
-            <Route path="/social" component={SocialList} />
+            <Route path="/events/:id"><Events><EventDetail /></Events></Route>
+            <Route path="/events/:id/edit"><Events><EventEdit /></Events></Route>
+            <Route path="/campaigns"><Events><CampaignList /></Events></Route>
+            <Route path="/campaigns/ai"><Events><CampaignAi /></Events></Route>
+            <Route path="/campaigns/:id/edit"><Events><CampaignEdit /></Events></Route>
+            <Route path="/social"><Events><SocialList /></Events></Route>
             <Route path="/team" component={TeamList} />
             <Route path="/settings" component={Settings} />
             <Route path="/profile" component={Profile} />

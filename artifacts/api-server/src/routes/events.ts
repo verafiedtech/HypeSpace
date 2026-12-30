@@ -15,6 +15,8 @@ import {
   AiDescribeEventResponse,
 } from "@workspace/api-zod";
 import { isAiAvailable, describeEventWithAI, orgAiConfigFrom } from "../lib/ai-campaign";
+import { moduleStatusFor } from "../lib/licences";
+import { canWrite } from "../lib/modules";
 
 const router: IRouter = Router();
 
@@ -460,6 +462,13 @@ router.post("/public/events/:slug/rsvp", async (req, res): Promise<void> => {
   const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
   const [event] = await db.select().from(eventsTable).where(eq(eventsTable.slug, slug));
   if (!event) { res.status(404).json({ error: "Event not found" }); return; }
+
+  // An org without an active Events licence keeps its pages readable but takes
+  // no new RSVPs, so a lapsed customer never silently collects guests.
+  if (!canWrite(await moduleStatusFor(event.organizationId, "events"))) {
+    res.status(403).json({ error: "RSVPS_CLOSED", message: "This event is no longer accepting RSVPs." });
+    return;
+  }
 
   const { status, guestToken, firstName, lastName, name, email, practiceName, specialty, phone, optInFuture } = req.body as {
     status: string;

@@ -85,6 +85,7 @@ async function seedCustomer(label) {
     [label, `${label}-${id}`, user.id, `key-of-${label}`],
   );
   await pool.query("insert into team_members (user_id, organization_id, role) values ($1, $2, 'owner')", [user.id, org.id]);
+  await pool.query("insert into org_modules (organization_id, module) values ($1, 'events')", [org.id]);
   const event = await one(
     `insert into events (organization_id, title, start_date, end_date)
      values ($1, $2, now() + interval '20 days', now() + interval '21 days') returning id`,
@@ -111,6 +112,7 @@ before(async () => {
   await pool.query("insert into users (id, email, name, password_hash) values (1, 'first@example.test', 'First', 'x') on conflict do nothing");
   await pool.query("select setval('users_id_seq', (select max(id) from users))");
   const first = await one("insert into organizations (name, slug, owner_id, ai_api_key) values ('First', $1, 1, 'key-of-first') returning id", [`first-${randomUUID()}`]);
+  await pool.query("insert into org_modules (organization_id, module) values ($1, 'events')", [first.id]);
   await pool.query("insert into team_members (user_id, organization_id, role) values (1, $1, 'owner')", [first.id]);
 
   alice = await seedCustomer("alice");

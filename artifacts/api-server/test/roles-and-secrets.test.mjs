@@ -125,6 +125,7 @@ before(async () => {
   );
   orgId = org.id;
   owner.memberId = (await addMember(orgId, owner.id, "owner")).id;
+  await pool.query("insert into org_modules (organization_id, module) values ($1, 'events')", [orgId]);
 
   for (const [label, role] of [["admin", "admin"], ["manager", "manager"], ["member", "member"]]) {
     const user = await makeUser(label);
