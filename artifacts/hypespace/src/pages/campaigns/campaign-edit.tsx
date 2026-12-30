@@ -237,15 +237,45 @@ export default function CampaignEdit() {
       updateCampaign.mutate({ orgId, campaignId, data: finalData }, {
         onSuccess: () => {
           sendCampaign.mutate({ orgId, campaignId }, {
-            onSuccess: () => {
-              toast({ title: "Campaign sent!", description: `${data.name} is on its way.` });
+            // The server reports what it actually delivered, so the toast says
+            // that rather than a cheerful "on its way" that might be untrue.
+            onSuccess: (result) => {
+              const outcome = result as { delivered?: number; failed?: number; suppressed?: number };
+              const delivered = outcome.delivered ?? 0;
+              const parts = [`Delivered to ${delivered} ${delivered === 1 ? "person" : "people"}`];
+              if (outcome.failed) parts.push(`${outcome.failed} failed`);
+              if (outcome.suppressed) parts.push(`${outcome.suppressed} unsubscribed`);
+              toast({ title: `${data.name} sent`, description: `${parts.join(", ")}.` });
               queryClient.invalidateQueries({ queryKey: ["/api/organizations", orgId, "campaigns"] });
               setLocation("/campaigns");
             },
             onError: (err) => {
               const msg = err.message ?? "";
+              // The server's machine-readable code lives in the response body;
+              // err.message is the human sentence built from it, so matching on
+              // the code alone never fires.
+              const code = (err as { data?: { error?: string } }).data?.error ?? "";
+              const is = (c: string) => code === c || msg.includes(c);
               if (msg.includes("402") || msg.includes("paid plan") || msg.includes("PLAN_LIMIT")) {
                 setUpgradeNeeded(true);
+              } else if (is("POSTAL_ADDRESS_REQUIRED")) {
+                toast({
+                  title: "Add your postal address first",
+                  description: "Commercial email has to carry it. Settings → Branding → Postal address.",
+                  variant: "destructive",
+                });
+              } else if (is("NO_RECIPIENTS")) {
+                toast({
+                  title: "Nobody to send to",
+                  description: "Add guests to the event, or contacts to your address book, then send.",
+                  variant: "destructive",
+                });
+              } else if (is("ALREADY_SENT")) {
+                toast({
+                  title: "Already sent",
+                  description: "This campaign has gone out. Duplicate it to send again.",
+                  variant: "destructive",
+                });
               } else {
                 toast({ title: "Send failed", description: msg, variant: "destructive" });
               }

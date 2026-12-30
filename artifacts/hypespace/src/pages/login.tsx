@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { AlertCircle, Eye, EyeOff, Sparkles } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -27,6 +28,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function Login() {
   const [, setLocation] = useLocation();
+  const { refreshSession } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -51,6 +53,10 @@ export default function Login() {
       const body = await res.json();
 
       if (res.ok) {
+        // The session is now valid on the server, but this page's own load
+        // already cached a signed-out answer. Without re-reading it first,
+        // RequireAuth bounces straight back here.
+        await refreshSession();
         setLocation("/dashboard");
         return;
       }

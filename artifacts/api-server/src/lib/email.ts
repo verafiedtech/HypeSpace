@@ -409,15 +409,32 @@ export async function sendEmail(opts: {
  * email. Organizations have nowhere to store one yet, so that is still
  * outstanding — see the audit.
  */
-export function unsubscribeBlock(opts: { url: string | null; orgName?: string | null }): { html: string; text: string } {
-  if (!opts.url) return { html: "", text: "" };
+export function unsubscribeBlock(
+  opts: { url: string | null; orgName?: string | null; postalAddress?: string | null },
+): { html: string; text: string } {
+  // The postal address alone is still worth a footer: CAN-SPAM requires it
+  // whether or not this particular recipient has an unsubscribe link.
+  if (!opts.url && !opts.postalAddress) return { html: "", text: "" };
   const who = opts.orgName ? escapeHtml(opts.orgName) : "this organiser";
+
+  const whyHtml = opts.url
+    ? `You are receiving this because you signed up with ${who}.
+        <a href="${opts.url}" style="color:#8b8ba7;">Unsubscribe from these emails</a>.`
+    : `You are receiving this because you signed up with ${who}.`;
+  const whyText = opts.url
+    ? `You are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.\nUnsubscribe: ${opts.url}`
+    : `You are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.`;
+
+  // One line, so a multi-line address does not break the footer's layout.
+  const address = opts.postalAddress?.replace(/\s*\n\s*/g, ", ").trim();
+  const addressHtml = address ? `<br />${escapeHtml(address)}` : "";
+  const addressText = address ? `\n${address}` : "";
+
   return {
     html: `<hr style="border:none;border-top:1px solid #e9e4f0;margin:28px 0 14px;" />
       <p style="color:#8b8ba7;font-size:12px;line-height:1.6;margin:0;">
-        You are receiving this because you signed up with ${who}.
-        <a href="${opts.url}" style="color:#8b8ba7;">Unsubscribe from these emails</a>.
+        ${whyHtml}${addressHtml}
       </p>`,
-    text: `\n\n—\nYou are receiving this because you signed up with ${opts.orgName ?? "this organiser"}.\nUnsubscribe: ${opts.url}`,
+    text: `\n\n—\n${whyText}${addressText}`,
   };
 }

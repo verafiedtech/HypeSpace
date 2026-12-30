@@ -125,13 +125,13 @@ async function processDueReminders(): Promise<void> {
 
       // A scheduled send honours unsubscribes exactly as a manual one does.
       const { allowed, suppressed } = await filterByConsent(orgId, eligible);
-      const [org] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+      const [org] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
       const tokens = await unsubscribeTokensByEmail(orgId, allowed.map((g) => g.email));
       const baseUrl = getAppBaseUrl();
 
       // Send to each guest (pass orgId so getTransporter() resolves the org's SMTP, not Ethereal)
       for (const guest of allowed) {
-        const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name });
+        const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name, postalAddress: org?.postalAddress });
         await sendEmail({
           to: guest.email,
           toName: guest.name,

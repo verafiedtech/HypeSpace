@@ -63,10 +63,11 @@ function Inventory({ children }: { children: ReactNode }) {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, isLoading } = useAuth();
+  const { user, isAuthPending } = useAuth();
   // While /api/auth/me is in flight, render nothing — avoids flashing /login
-  // on hard refresh for users who actually have a valid session.
-  if (isLoading) return null;
+  // on hard refresh, and avoids bouncing someone who has just signed in while
+  // the session is being re-read.
+  if (isAuthPending) return null;
   if (!user) return <Redirect to="/login" />;
   return <>{children}</>;
 }

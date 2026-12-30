@@ -1045,6 +1045,9 @@ components:
         emailFooterText:
           type: string
           nullable: true
+        postalAddress:
+          type: string
+          nullable: true
         aiProvider:
           type: string
           nullable: true
@@ -1105,6 +1108,9 @@ components:
           type: string
           nullable: true
         emailFooterText:
+          type: string
+          nullable: true
+        postalAddress:
           type: string
           nullable: true
         aiProvider:

@@ -1022,6 +1022,7 @@ const brandingSchema = z.object({
   fromEmail: z.string().email("Must be a valid email").optional().or(z.literal("")),
   replyToEmail: z.string().email("Must be a valid email").optional().or(z.literal("")),
   emailFooterText: z.string().optional(),
+  postalAddress: z.string().optional(),
 });
 type BrandingFormValues = z.infer<typeof brandingSchema>;
 
@@ -1802,6 +1803,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
       fromEmail: "",
       replyToEmail: "",
       emailFooterText: "",
+      postalAddress: "",
     },
   });
 
@@ -1814,6 +1816,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
         fromEmail: org.fromEmail || "",
         replyToEmail: org.replyToEmail || "",
         emailFooterText: org.emailFooterText || "",
+        postalAddress: org.postalAddress || "",
       });
     }
   }, [org, form]);
@@ -1822,7 +1825,7 @@ export function BrandingTab({ orgId }: { orgId: number }) {
 
   const onSubmit = (data: BrandingFormValues) => {
     updateOrg.mutate(
-      { orgId, data: { logoUrl: data.logoUrl || null, primaryColor: data.primaryColor, accentColor: data.accentColor, fromEmail: data.fromEmail || null, replyToEmail: data.replyToEmail || null, emailFooterText: data.emailFooterText || null } },
+      { orgId, data: { logoUrl: data.logoUrl || null, primaryColor: data.primaryColor, accentColor: data.accentColor, fromEmail: data.fromEmail || null, replyToEmail: data.replyToEmail || null, emailFooterText: data.emailFooterText || null, postalAddress: data.postalAddress || null } },
       {
         onSuccess: () => {
           toast({ title: "Branding saved" });
@@ -2030,6 +2033,28 @@ export function BrandingTab({ orgId }: { orgId: number }) {
                       {...field}
                     />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="postalAddress"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Postal address</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder={"12 Example Street\nNashville, TN 37203"}
+                      className="resize-none min-h-[72px]"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    Added to the footer of every campaign and invitation. Commercial
+                    email must carry it by law, so campaigns will not send without one.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

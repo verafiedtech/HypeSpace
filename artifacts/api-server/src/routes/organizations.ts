@@ -37,6 +37,7 @@ function formatOrg(org: typeof organizationsTable.$inferSelect, memberCount: num
     fromEmail: org.fromEmail ?? null,
     replyToEmail: org.replyToEmail ?? null,
     emailFooterText: org.emailFooterText ?? null,
+    postalAddress: org.postalAddress ?? null,
     aiProvider: org.aiProvider ?? null,
     // Never returned. Callers get the aiKeySet flag added alongside the parsed body.
     aiApiKey: null,

@@ -204,7 +204,7 @@ router.post("/organizations/:orgId/events/:eventId/launch", async (req, res): Pr
     const baseUrl = appBaseUrl.replace(/\/$/, "");
     // Launching an event must not mail anyone who has unsubscribed.
     const { allowed: recipients } = await filterByConsent(orgId, guests);
-    const [orgRow] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+    const [orgRow] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
     const tokens = await unsubscribeTokensByEmail(orgId, recipients.map((g) => g.email));
     for (const guest of recipients) {
       // Personalize CTA link: append guest token so the pre-identified recipient
@@ -220,7 +220,7 @@ router.post("/organizations/:orgId/events/:eventId/launch", async (req, res): Pr
         .replace(new RegExp(`href="${relGeneric}"`, "g"), `href="${absPersonal}"`)
         .replace(new RegExp(`href="${relGeneric}\\?`, "g"), `href="${absPersonal}&`);
 
-      const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: orgRow?.name });
+      const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: orgRow?.name, postalAddress: orgRow?.postalAddress });
       await sendEmail({
         to: guest.email,
         toName: guest.name,
@@ -385,7 +385,7 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
   let failed = 0;
   let firstPreviewUrl: string | undefined;
 
-  const [orgForFooter] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+  const [orgForFooter] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
   const unsubTokens = await unsubscribeTokensByEmail(orgId, guests.map((g) => g.email));
 
   for (const guest of guests) {
@@ -402,6 +402,7 @@ router.post("/organizations/:orgId/events/:eventId/bulk-email", async (req, res)
       const footer = unsubscribeBlock({
         url: unsubscribeUrl(appBaseUrl, unsubTokens.get(guest.email.toLowerCase())),
         orgName: orgForFooter?.name,
+        postalAddress: orgForFooter?.postalAddress,
       });
       const result = await sendEmail({
         to: guest.email,

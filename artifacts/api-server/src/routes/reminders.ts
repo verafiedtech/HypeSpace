@@ -95,12 +95,12 @@ router.post("/organizations/:orgId/events/:eventId/reminders/:reminderId/send", 
 
   // Anyone who unsubscribed is dropped before a single message is built.
   const { allowed: eligible, suppressed } = await filterByConsent(orgId, invited);
-  const [org] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
+  const [org] = await db.select({ name: organizationsTable.name, postalAddress: organizationsTable.postalAddress }).from(organizationsTable).where(eq(organizationsTable.id, orgId));
   const tokens = await unsubscribeTokensByEmail(orgId, eligible.map(g => g.email));
   const baseUrl = getAppBaseUrl(req);
 
   for (const guest of eligible) {
-    const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name });
+    const footer = unsubscribeBlock({ url: unsubscribeUrl(baseUrl, tokens.get(guest.email.toLowerCase())), orgName: org?.name, postalAddress: org?.postalAddress });
     await sendEmail({
       to: guest.email,
       toName: guest.name,
