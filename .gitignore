@@ -52,3 +52,6 @@ Thumbs.db
 .env
 .env.local
 
+
+# Written by deploy/vps-setup.sh from what it finds on the server.
+deploy/docker-compose.generated.yml

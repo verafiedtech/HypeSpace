@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Stands in for docker so deploy/vps-setup.sh can be exercised end to end.
+# SCENARIO picks what the fake box looks like.
+SCEN="${SCENARIO:-flags}"
+case "$1 $2" in
+  "compose version") echo "Docker Compose version v2.29.0"; exit 0 ;;
+esac
+if [ "$1" = "ps" ]; then
+  case "$*" in
+    *"{{.Names}}\t{{.Image}}"*) printf 'traefik\ttraefik:v3.1\nn8n\tdocker.n8n.io/n8nio/n8n\n' ;;
+    *"{{.Names}}"*)             printf 'traefik\nn8n\n' ;;
+    *)                          printf 'NAMES IMAGE PORTS\ntraefik traefik:v3.1 0.0.0.0:443->443/tcp\nn8n n8nio/n8n -\n' ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "inspect" ]; then
+  TARGET="$2"; FMT="$4"
+  case "$FMT" in
+    *Labels*)
+      if [ "$TARGET" = n8n ] && [ "$SCEN" = labels ]; then
+        printf 'traefik.enable=true\ntraefik.http.routers.n8n.entrypoints=websecure\ntraefik.http.routers.n8n.tls.certresolver=mytlschallenge\n'
+      fi ;;
+    *Networks*) printf 'root_default bridge ' ;;
+    *Cmd*|*Args*)
+      case "$SCEN" in
+        flags)   printf -- '--providers.docker --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 --certificatesresolvers.mytlschallenge.acme.tlschallenge=true ' ;;
+        labels)  printf -- '--providers.docker ' ;;
+        noacme)  printf -- '--entrypoints.websecure.address=:443 ' ;;
+        filecfg) printf -- '--configfile=/etc/traefik/traefik.yml ' ;;
+      esac ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "exec" ]; then
+  [ "$SCEN" = filecfg ] && cat <<'YML'
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      tlsChallenge: {}
+YML
+  exit 0
+fi
+if [ "$1" = "compose" ]; then echo "[mock] docker $*"; exit 0; fi
+exit 0

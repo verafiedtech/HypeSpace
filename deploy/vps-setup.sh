@@ -24,7 +24,7 @@ DOMAIN="${DOMAIN:-apps.verafiedtech.ai}"
 REPO="${REPO:-https://github.com/verafiedtech/HypeSpace.git}"
 BRANCH="${BRANCH:-claude/brave-fermat-zu8bpu}"
 APP_DIR="${APP_DIR:-/opt/hypespace}"
-ENV_FILE="/opt/hypespace.env"
+ENV_FILE="${ENV_FILE:-/opt/hypespace.env}"
 PROJECT="hypespace"
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -51,6 +51,8 @@ REF="$(docker ps --format '{{.Names}}' | grep -vx "$TRAEFIK" | head -1)"
 LABELS=""
 [ -n "$REF" ] && LABELS="$(docker inspect "$REF" -f '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' 2>/dev/null || true)"
 
+# Set by hand, these skip discovery entirely.
+ENTRYPOINT_SET="${ENTRYPOINT:-}"; CERTRESOLVER_SET="${CERTRESOLVER:-}"
 ENTRYPOINT="$(printf '%s' "$LABELS" | sed -n 's/.*entrypoints=\([a-zA-Z0-9_-]*\).*/\1/p' | head -1)"
 CERTRESOLVER="$(printf '%s' "$LABELS" | sed -n 's/.*certresolver=\([a-zA-Z0-9_-]*\).*/\1/p' | head -1)"
 
@@ -77,6 +79,12 @@ NETWORK="$(docker inspect "$TRAEFIK" -f '{{range $k, $v := .NetworkSettings.Netw
 [ -n "$NETWORK" ] || NETWORK="$(docker inspect "$TRAEFIK" -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')"
 
 [ -n "$NETWORK" ] || die "Could not work out which Docker network Traefik is on. Run: docker inspect $TRAEFIK -f '{{json .NetworkSettings.Networks}}'"
+
+# A value set by hand wins over anything discovered, and is applied before the
+# checks below so setting it does not also produce a "not found" warning.
+[ -n "$ENTRYPOINT_SET" ] && ENTRYPOINT="$ENTRYPOINT_SET"
+[ -n "$CERTRESOLVER_SET" ] && CERTRESOLVER="$CERTRESOLVER_SET"
+
 [ -n "$ENTRYPOINT" ] || { warn "No HTTPS entrypoint found; assuming 'websecure'."; ENTRYPOINT=websecure; }
 if [ -z "$CERTRESOLVER" ]; then
   warn "No ACME certificate resolver found on this Traefik."
@@ -85,7 +93,6 @@ if [ -z "$CERTRESOLVER" ]; then
   warn "the resolver name and re-run with CERTRESOLVER=<name>:"
   warn "  docker inspect $TRAEFIK -f '{{json .Config.Cmd}}'"
 fi
-[ -n "${CERTRESOLVER_OVERRIDE:-}" ] && CERTRESOLVER="$CERTRESOLVER_OVERRIDE"
 
 say "Using network=$NETWORK  entrypoint=$ENTRYPOINT  certresolver=${CERTRESOLVER:-<none>}"
 
