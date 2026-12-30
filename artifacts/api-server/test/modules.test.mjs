@@ -281,7 +281,9 @@ test("only a platform admin can change a licence, and the change takes effect at
 
 test("licensing rejects an unknown module, a bad status and a missing organization", async () => {
   const org = await seedOrg("validation");
-  assert.equal((await admin("PUT", `/admin/organizations/${org.orgId}/modules/inventory`, { status: "active" })).status, 404);
+  // A name no module will ever have: using a plausible one made this test
+  // start passing a licence through the day that module shipped.
+  assert.equal((await admin("PUT", `/admin/organizations/${org.orgId}/modules/not-a-module`, { status: "active" })).status, 404);
   assert.equal((await admin("PUT", `/admin/organizations/${org.orgId}/modules/events`, { status: "on" })).status, 400);
   assert.equal((await admin("PUT", `/admin/organizations/99999999/modules/events`, { status: "active" })).status, 404);
 });

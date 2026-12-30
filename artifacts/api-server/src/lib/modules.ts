@@ -55,6 +55,19 @@ export const MODULES: ModuleDefinition[] = [
       { path: "/territory", label: "Attribution", icon: "TrendingUp" },
     ],
   },
+  {
+    key: "inventory",
+    name: "Inventory & Ordering",
+    description: "Bin-level stock counts, who took what, and draft orders that build themselves as stock runs low.",
+    icon: "Boxes",
+    path: "/stock",
+    apiPrefixes: ["/stock-items", "/stock-movements", "/purchase-orders", "/suppliers", "/stock-locations"],
+    nav: [
+      { path: "/stock", label: "Stock", icon: "Boxes" },
+      { path: "/orders", label: "Orders", icon: "ClipboardList" },
+      { path: "/suppliers", label: "Suppliers", icon: "Truck" },
+    ],
+  },
 ];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);

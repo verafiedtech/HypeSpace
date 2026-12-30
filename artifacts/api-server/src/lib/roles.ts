@@ -40,6 +40,7 @@ const ADMIN_PREFIXES = [/^\/team(\/|$)/, /^\/plan(\/|$)/, /^\/integrations(\/|$)
  */
 const MEMBER_WRITABLE: { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/visits$/ },
+  { method: "POST", path: /^\/stock-movements$/ },
 ];
 
 /** Readable by any member even though writes need admin. */

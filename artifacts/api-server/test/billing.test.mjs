@@ -280,7 +280,7 @@ test("an event naming no organization we know is acknowledged but changes nothin
   assert.equal(unknownOrg.status, 200);
 
   const unknownModule = await sendEvent(url, subscriptionEvent("customer.subscription.updated", org.orgId, {
-    subscriptionId: "sub_unknown_module", metadata: { organizationId: String(org.orgId), module: "inventory" },
+    subscriptionId: "sub_unknown_module", metadata: { organizationId: String(org.orgId), module: "not-a-module" },
   }));
   assert.equal(unknownModule.status, 200);
 
@@ -321,7 +321,7 @@ test("checkout asks for the right subscription and hands back the payment link",
   assert.equal(call.form.get("subscription_data[metadata][organizationId]"), String(org.orgId));
   assert.match(call.form.get("success_url"), /^https:\/\/app\.example\.test\//);
 
-  assert.equal((await as("POST", `/organizations/${org.orgId}/billing/checkout`, { module: "inventory" })).status, 404);
+  assert.equal((await as("POST", `/organizations/${org.orgId}/billing/checkout`, { module: "not-a-module" })).status, 404);
 });
 
 test("an organization that already pays keeps one customer record", async () => {
