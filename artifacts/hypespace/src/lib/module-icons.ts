@@ -1,5 +1,6 @@
 import {
-  Boxes, Building2, Calendar, CalendarDays, LayoutDashboard, Mail, MapPin, Share2, TrendingUp,
+  Boxes, Building2, Calendar, CalendarDays, ClipboardList, LayoutDashboard, Mail, MapPin, Share2,
+  TrendingUp, Truck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -16,11 +17,13 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   Building2,
   Calendar,
   CalendarDays,
+  ClipboardList,
   LayoutDashboard,
   Mail,
   MapPin,
   Share2,
   TrendingUp,
+  Truck,
 };
 
 export const FALLBACK_MODULE_ICON = Boxes;

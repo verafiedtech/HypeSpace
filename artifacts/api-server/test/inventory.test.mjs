@@ -192,18 +192,32 @@ test("two suppliers get two orders, so each goes to the right place", async () =
   assert.deepEqual(orders.body.orders.map((o) => o.lineCount).sort(), [1, 1]);
 });
 
-test("a delivery arriving does not order more of the same thing", async () => {
+test("a delivery arriving never orders more, even when the bin is still low", async () => {
   const org = await seedOrg("delivery");
   const as = await signIn(url, org.email);
-  const { item } = await stocked(as, org.orgId, { quantityOnHand: 1, minQuantity: 2, maxQuantity: 10 });
+  // Starts comfortably stocked, so the only thing that can put it on an
+  // order is the use below — not the act of adding it.
+  const { item } = await stocked(as, org.orgId, { quantityOnHand: 10, minQuantity: 5, maxQuantity: 20 });
+  assert.equal((await all("select id from purchase_orders where organization_id = $1", [org.orgId])).length, 0);
 
+  const used = await as("POST", `/organizations/${org.orgId}/stock-movements`, { itemId: item.id, type: "use", quantity: 6 });
+  assert.equal(used.body.item.quantityOnHand, 4);
+  assert.ok(used.body.reorder, "taking it below the point puts it on an order");
+  const firstOrder = used.body.reorder;
+
+  // One box turns up. The bin is still at its reorder point, which is the
+  // case that would wrongly look like "time to order" if receiving counted.
   const received = await as("POST", `/organizations/${org.orgId}/stock-movements`, { itemId: item.id, type: "receive", quantity: 1 });
   assert.equal(received.status, 201, JSON.stringify(received.body));
-  assert.equal(received.body.item.quantityOnHand, 2);
-  assert.equal(received.body.reorder, null, "stock going up must never trigger an order, even at the reorder point");
+  assert.equal(received.body.item.quantityOnHand, 5);
+  assert.equal(received.body.reorder, null, "stock going up must never trigger an order");
 
   const orders = await all("select id from purchase_orders where organization_id = $1", [org.orgId]);
-  assert.equal(orders.length, 0);
+  assert.equal(orders.length, 1, "and certainly not a second one");
+  const lines = await all(
+    "select quantity_ordered from purchase_order_lines where purchase_order_id = $1", [firstOrder.purchaseOrderId],
+  );
+  assert.equal(lines[0].quantity_ordered, 16, "the open order is left exactly as it was");
 });
 
 test("you cannot take more than the bin holds; a recount is how that is fixed", async () => {
@@ -347,6 +361,52 @@ test("two people counting the same bin at once cannot lose a count", async () =>
     "select new_balance from stock_movements where item_id = $1 order by new_balance desc", [item.id],
   )).map((r) => r.new_balance);
   assert.deepEqual(balances, [19, 18, 17, 16, 15, 14, 13, 12], "and each movement recorded a distinct running balance");
+});
+
+test("an item that is already low when it is added goes straight on an order", async () => {
+  const org = await seedOrg("born-low");
+  const as = await signIn(url, org.email);
+  const supplier = await as("POST", `/organizations/${org.orgId}/suppliers`, { name: "Darby Dental" });
+
+  const created = await as("POST", `/organizations/${org.orgId}/stock-items`, {
+    binNumber: 5, name: "Already short", supplierId: supplier.body.id,
+    quantityOnHand: 1, minQuantity: 4, maxQuantity: 10, cost: 2,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.ok(created.body.reorder, "adding something already below its point must not wait for someone to take one");
+  assert.equal(created.body.reorder.quantityOrdered, 9);
+
+  const lines = await all(
+    `select l.quantity_ordered from purchase_order_lines l
+     join purchase_orders o on o.id = l.purchase_order_id where o.organization_id = $1`,
+    [org.orgId],
+  );
+  assert.equal(lines.length, 1);
+});
+
+test("raising the reorder point above what is on the shelf orders the difference", async () => {
+  const org = await seedOrg("raised");
+  const as = await signIn(url, org.email);
+  const { item } = await stocked(as, org.orgId, { quantityOnHand: 5, minQuantity: 2, maxQuantity: 10 });
+  assert.equal((await all("select id from purchase_orders where organization_id = $1", [org.orgId])).length, 0);
+
+  const raised = await as("PUT", `/organizations/${org.orgId}/stock-items/${item.id}`, { minQuantity: 8 });
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  assert.ok(raised.body.reorder, "deciding you need more of something is a reason to order it");
+  assert.equal(raised.body.reorder.quantityOrdered, 5, "ordered back up to the bin's level");
+});
+
+test("an item with no supplier is never ordered, however low it gets", async () => {
+  const org = await seedOrg("nosupplier");
+  const as = await signIn(url, org.email);
+  const created = await as("POST", `/organizations/${org.orgId}/stock-items`, {
+    binNumber: 6, name: "Bought locally", quantityOnHand: 0, minQuantity: 5,
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.reorder, null, "there is nobody to order it from");
+
+  const orders = await all("select id from purchase_orders where organization_id = $1", [org.orgId]);
+  assert.equal(orders.length, 0, "an order with no supplier could not be sent anywhere");
 });
 
 test("the inventory module needs its own licence, and the others keep working", async () => {

@@ -33,6 +33,11 @@ import ReferralList from "@/pages/referrals/referral-list";
 import ReferralDetail from "@/pages/referrals/referral-detail";
 import VisitLog from "@/pages/referrals/visit-log";
 import Territory from "@/pages/referrals/territory";
+import StockList from "@/pages/inventory/stock-list";
+import StockDetail from "@/pages/inventory/stock-detail";
+import OrderList from "@/pages/inventory/order-list";
+import OrderDetail from "@/pages/inventory/order-detail";
+import SupplierList from "@/pages/inventory/supplier-list";
 import ContactDetail from "@/pages/contacts/contact-detail";
 import About from "@/pages/about";
 import Careers from "@/pages/careers";
@@ -51,6 +56,10 @@ function Events({ children }: { children: ReactNode }) {
 
 function Referrals({ children }: { children: ReactNode }) {
   return <ModuleGate module="referrals">{children}</ModuleGate>;
+}
+
+function Inventory({ children }: { children: ReactNode }) {
+  return <ModuleGate module="inventory">{children}</ModuleGate>;
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -104,6 +113,13 @@ function Router() {
             <Route path="/referrals/:id"><Referrals><ReferralDetail /></Referrals></Route>
             <Route path="/visits"><Referrals><VisitLog /></Referrals></Route>
             <Route path="/territory"><Referrals><Territory /></Referrals></Route>
+
+            {/* Inventory module — licensed separately again */}
+            <Route path="/stock"><Inventory><StockList /></Inventory></Route>
+            <Route path="/stock/:id"><Inventory><StockDetail /></Inventory></Route>
+            <Route path="/orders"><Inventory><OrderList /></Inventory></Route>
+            <Route path="/orders/:id"><Inventory><OrderDetail /></Inventory></Route>
+            <Route path="/suppliers"><Inventory><SupplierList /></Inventory></Route>
 
             <Route path="/contacts" component={ContactList} />
             <Route path="/contacts/:id" component={ContactDetail} />

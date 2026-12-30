@@ -16,7 +16,7 @@ import {
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { findOrCreateCompany } from "../lib/contacts";
-import { recordMovement, needsReorder } from "../lib/inventory";
+import { recordMovement, needsReorder, reviewReorder } from "../lib/inventory";
 
 const router: IRouter = Router();
 
@@ -315,7 +315,11 @@ router.post("/organizations/:orgId/stock-items", async (req, res): Promise<void>
     })
     .returning();
 
-  res.status(201).json(formatItem(created));
+  // An item added already below its reorder point needs ordering now, not
+  // the next time somebody happens to take one.
+  const reorder = await reviewReorder(orgId, created);
+
+  res.status(201).json({ ...formatItem(created), reorder });
 });
 
 router.put("/organizations/:orgId/stock-items/:id", async (req, res): Promise<void> => {
@@ -351,7 +355,12 @@ router.put("/organizations/:orgId/stock-items/:id", async (req, res): Promise<vo
     res.status(404).json({ error: "Item not found" });
     return;
   }
-  res.json(formatItem(updated));
+
+  // Raising the reorder point above what is on the shelf is the same
+  // situation as taking the last one off it.
+  const reorder = await reviewReorder(orgId, updated);
+
+  res.json({ ...formatItem(updated), reorder });
 });
 
 router.get("/organizations/:orgId/stock-items/:id", async (req, res): Promise<void> => {

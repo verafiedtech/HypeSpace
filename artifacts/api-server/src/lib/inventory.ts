@@ -153,6 +153,24 @@ export async function addToDraftOrder(
   return { purchaseOrderId, quantityOrdered };
 }
 
+/**
+ * Puts an item on an order if it is already at or below its reorder point.
+ *
+ * The movement path covers stock going down. This covers the other two ways
+ * an item ends up needing ordering without anyone taking anything: it was
+ * added to the system already low, or its reorder point was raised above what
+ * is on the shelf. Without this, such an item is low forever and never
+ * appears on an order — which is exactly the thing the module promises not to
+ * let happen.
+ */
+export async function reviewReorder(
+  orgId: number,
+  item: typeof stockItemsTable.$inferSelect,
+): Promise<{ purchaseOrderId: number; quantityOrdered: number } | null> {
+  if (!item.supplierId || item.archivedAt || !needsReorder(item)) return null;
+  return db.transaction((tx) => addToDraftOrder(tx, orgId, item));
+}
+
 /** The money an order is worth, from its own lines' prices. */
 export async function orderTotal(purchaseOrderId: number): Promise<number> {
   const [row] = await db
