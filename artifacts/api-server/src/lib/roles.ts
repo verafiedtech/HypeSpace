@@ -32,6 +32,16 @@ export function roleAtLeast(role: string, minimum: Role): boolean {
  */
 const ADMIN_PREFIXES = [/^\/team(\/|$)/, /^\/plan(\/|$)/, /^\/integrations(\/|$)/, /^\/email-provider(\/|$)/, /^\/sending-domains(\/|$)/, /^\/billing(\/|$)/];
 
+/**
+ * The exceptions to "writes need manager": a rep is a member, and logging the
+ * call they just made is the one thing the role exists to do. Narrow on
+ * purpose — creating a visit only, never deleting one or touching the money
+ * figures, which stay at manager.
+ */
+const MEMBER_WRITABLE: { method: string; path: RegExp }[] = [
+  { method: "POST", path: /^\/visits$/ },
+];
+
 /** Readable by any member even though writes need admin. */
 const MEMBER_READABLE = [/^\/team(\/|$)/, /^\/plan(\/|$)/];
 
@@ -46,5 +56,6 @@ export function requiredRole(method: string, path: string): Role {
   }
   // The organization record itself: settings, branding and the AI provider key.
   if (!isRead && (path === "/" || path === "")) return "admin";
+  if (!isRead && MEMBER_WRITABLE.some((r) => r.method === method && r.path.test(path))) return "member";
   return isRead ? "member" : "manager";
 }

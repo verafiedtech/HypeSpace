@@ -42,6 +42,19 @@ export const MODULES: ModuleDefinition[] = [
       { path: "/social", label: "Social Posts", icon: "Share2" },
     ],
   },
+  {
+    key: "referrals",
+    name: "Referrals & Territory",
+    description: "Track referring practices, rep visits and the production each source sends back.",
+    icon: "Share2",
+    path: "/referrals",
+    apiPrefixes: ["/referral-sources", "/visits", "/referrals", "/territory"],
+    nav: [
+      { path: "/referrals", label: "Referral Sources", icon: "Building2" },
+      { path: "/visits", label: "Visits", icon: "MapPin" },
+      { path: "/territory", label: "Attribution", icon: "TrendingUp" },
+    ],
+  },
 ];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);

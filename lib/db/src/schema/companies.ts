@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, unique, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { organizationsTable } from "./organizations";
@@ -18,6 +18,17 @@ export const companiesTable = pgTable("companies", {
   website: text("website"),
   phone: text("phone"),
   notes: text("notes"),
+  // Where the business is. Platform core rather than referral-module data: an
+  // event invitation list and a rep's day of calls both need the address.
+  address: text("address"),
+  city: text("city"),
+  region: text("region"),
+  postalCode: text("postal_code"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  // What kind of business it is, in the org's own words ("General dentist",
+  // "Orthodontist"). Free text: every vertical names these differently.
+  category: text("category"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (table) => [
