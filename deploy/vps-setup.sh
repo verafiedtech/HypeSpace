@@ -39,30 +39,53 @@ docker compose version >/dev/null 2>&1 || die "The docker compose plugin is miss
 say "Looking at what is already running (nothing here is changed)"
 docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'
 
-TRAEFIK="$(docker ps --format '{{.Names}}\t{{.Image}}' | awk -F'\t' 'tolower($2) ~ /traefik/ {print $1; exit}')"
+TRAEFIK="${TRAEFIK_NAME:-}"
+[ -n "$TRAEFIK" ] || TRAEFIK="$(docker ps --format '{{.Names}}\t{{.Image}}' | awk -F'\t' 'tolower($2) ~ /traefik/ {print $1; exit}')"
 [ -n "$TRAEFIK" ] || die "No running Traefik container found, but something answered on :443 with a Traefik certificate. Look at 'docker ps' yourself and set TRAEFIK_NAME= before re-running."
 say "Traefik container: $TRAEFIK"
 
-# n8n's own labels are the most reliable source for the entrypoint and
-# resolver names: whatever Traefik is actually configured with, n8n is already
-# being served by it.
-REF="$(docker ps --format '{{.Names}}\t{{.Image}}' | awk -F'\t' 'tolower($1) ~ /n8n/ || tolower($2) ~ /n8n/ {print $1; exit}')"
-[ -n "$REF" ] || REF="$TRAEFIK"
-LABELS="$(docker inspect "$REF" -f '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}')"
+# Two independent sources for the entrypoint and resolver names, because
+# either can be absent: the labels on a service Traefik already routes, and
+# Traefik's own command line, where entrypoints and resolvers are defined.
+REF="$(docker ps --format '{{.Names}}' | grep -vx "$TRAEFIK" | head -1)"
+LABELS=""
+[ -n "$REF" ] && LABELS="$(docker inspect "$REF" -f '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' 2>/dev/null || true)"
 
 ENTRYPOINT="$(printf '%s' "$LABELS" | sed -n 's/.*entrypoints=\([a-zA-Z0-9_-]*\).*/\1/p' | head -1)"
 CERTRESOLVER="$(printf '%s' "$LABELS" | sed -n 's/.*certresolver=\([a-zA-Z0-9_-]*\).*/\1/p' | head -1)"
+
+# Traefik's own arguments are authoritative: --entrypoints.<name>.address=:443
+# names the HTTPS entrypoint, and --certificatesresolvers.<name>.acme.* names
+# the resolver. A file provider puts them in traefik.yml instead, so that is
+# read too when the arguments carry neither.
+TRAEFIK_ARGS="$(docker inspect "$TRAEFIK" -f '{{range .Config.Cmd}}{{.}} {{end}}{{range .Args}}{{.}} {{end}}' 2>/dev/null || true)"
+if [ -z "$ENTRYPOINT" ]; then
+  ENTRYPOINT="$(printf '%s' "$TRAEFIK_ARGS" | tr ' ' '\n' \
+    | sed -n 's/^--*entry[Pp]oints\.\([a-zA-Z0-9_-]*\)\.address=:*443.*/\1/p' | head -1)"
+fi
+if [ -z "$CERTRESOLVER" ]; then
+  CERTRESOLVER="$(printf '%s' "$TRAEFIK_ARGS" | tr ' ' '\n' \
+    | sed -n 's/^--*certificatesresolvers\.\([a-zA-Z0-9_-]*\)\.acme.*/\1/p' | head -1)"
+fi
+if [ -z "$ENTRYPOINT" ] || [ -z "$CERTRESOLVER" ]; then
+  CFG="$(docker exec "$TRAEFIK" sh -c 'cat /etc/traefik/traefik.y*ml 2>/dev/null' 2>/dev/null || true)"
+  [ -z "$ENTRYPOINT" ] && ENTRYPOINT="$(printf '%s' "$CFG" | awk '/^ *[a-zA-Z0-9_-]+: *$/{n=$1} /address: *"?:443/{gsub(/:/,"",n); print n; exit}')"
+  [ -z "$CERTRESOLVER" ] && CERTRESOLVER="$(printf '%s' "$CFG" | awk '/certificatesResolvers:/{f=1;next} f&&/^ +[a-zA-Z0-9_-]+: *$/{gsub(/[ :]/,"",$0); print; exit}')"
+fi
+
 NETWORK="$(docker inspect "$TRAEFIK" -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | tr ' ' '\n' | grep -v '^$' | grep -v '^bridge$' | head -1)"
 [ -n "$NETWORK" ] || NETWORK="$(docker inspect "$TRAEFIK" -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')"
 
 [ -n "$NETWORK" ] || die "Could not work out which Docker network Traefik is on. Run: docker inspect $TRAEFIK -f '{{json .NetworkSettings.Networks}}'"
-[ -n "$ENTRYPOINT" ] || { warn "No entrypoint label found on $REF; assuming 'websecure'."; ENTRYPOINT=websecure; }
+[ -n "$ENTRYPOINT" ] || { warn "No HTTPS entrypoint found; assuming 'websecure'."; ENTRYPOINT=websecure; }
 if [ -z "$CERTRESOLVER" ]; then
-  warn "No certresolver label found on $REF."
-  warn "HypeSpace will be routed, but Traefik will serve its default self-signed"
-  warn "certificate until you add the right resolver name. Check with:"
-  warn "  docker inspect $REF -f '{{json .Config.Labels}}'"
+  warn "No ACME certificate resolver found on this Traefik."
+  warn "HypeSpace will be routed and reachable, but Traefik will serve its own"
+  warn "default self-signed certificate, so browsers will warn. To fix it, find"
+  warn "the resolver name and re-run with CERTRESOLVER=<name>:"
+  warn "  docker inspect $TRAEFIK -f '{{json .Config.Cmd}}'"
 fi
+[ -n "${CERTRESOLVER_OVERRIDE:-}" ] && CERTRESOLVER="$CERTRESOLVER_OVERRIDE"
 
 say "Using network=$NETWORK  entrypoint=$ENTRYPOINT  certresolver=${CERTRESOLVER:-<none>}"
 

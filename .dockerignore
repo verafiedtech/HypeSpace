@@ -1,0 +1,15 @@
+# The build context is the whole monorepo. Without this, `COPY . .` drags in
+# the host's node_modules — hundreds of megabytes of pnpm symlinks pointing at
+# paths that do not exist in the image — plus git history and stale build
+# output, and the install inside the image then runs over the top of it.
+node_modules
+**/node_modules
+.git
+**/dist
+**/*.tsbuildinfo
+.env
+.env.*
+
+# NOT excluded, though it looks like a candidate: attached_assets holds the
+# logo the frontend imports through the @assets alias, so the Vite build
+# inside the image fails without it.
