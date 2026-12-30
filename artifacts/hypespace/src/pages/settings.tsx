@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ModuleSubscriptions } from "@/components/module-subscriptions";
 import {
   Building,
   CreditCard,
@@ -2790,7 +2791,12 @@ export default function Settings() {
             )}
 
             {activeTab === "ai" && <AiSettingsTab orgId={orgId} />}
-            {activeTab === "billing" && <BillingTab orgId={orgId} />}
+            {activeTab === "billing" && (
+              <>
+                <ModuleSubscriptions orgId={orgId} />
+                <BillingTab orgId={orgId} />
+              </>
+            )}
           </div>
         </div>
       </div>

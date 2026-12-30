@@ -4,6 +4,7 @@ export * from "./org_modules";
 export * from "./companies";
 export * from "./contacts";
 export * from "./consents";
+export * from "./subscriptions";
 export * from "./password_reset_tokens";
 export * from "./team_members";
 export * from "./events";

@@ -20,6 +20,7 @@ import plansRouter from "./plans";
 import emailProviderRouter from "./email-provider";
 import modulesRouter from "./modules";
 import contactsRouter from "./contacts";
+import billingRouter from "./billing";
 import adminRouter from "./admin";
 import trackingRouter from "./tracking";
 
@@ -61,7 +62,9 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 // Open paths: /auth/* (login/register/logout/me), /healthz, /health, /public/*, /track/*
 // Tracking endpoints are unauthenticated by design — email clients load them without sessions
 // /invite/* is reached from an email link, by someone who has no account yet.
-const openPaths = ["/auth/", "/healthz", "/health", "/public/", "/track/", "/plans", "/admin/", "/invite/"];
+// /billing/webhook is called by Stripe, which signs the request; the
+// signature is the only thing trusted there.
+const openPaths = ["/auth/", "/healthz", "/health", "/public/", "/track/", "/plans", "/admin/", "/invite/", "/billing/webhook"];
 router.use((req: Request, res: Response, next: NextFunction) => {
   if (openPaths.some((p) => req.path.startsWith(p))) return next();
   return requireAuth(req, res, next);
@@ -194,6 +197,7 @@ router.use(plansRouter);
 router.use(emailProviderRouter);
 router.use(modulesRouter);
 router.use(contactsRouter);
+router.use(billingRouter);
 router.use("/track", trackingRouter);
 router.use(adminRouter);
 

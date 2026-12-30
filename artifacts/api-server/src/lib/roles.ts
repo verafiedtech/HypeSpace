@@ -30,7 +30,7 @@ export function roleAtLeast(role: string, minimum: Role): boolean {
  * /organizations/:orgId, which is where the guard is mounted. Reads are
  * included: these responses carry API keys and plan controls.
  */
-const ADMIN_PREFIXES = [/^\/team(\/|$)/, /^\/plan(\/|$)/, /^\/integrations(\/|$)/, /^\/email-provider(\/|$)/, /^\/sending-domains(\/|$)/];
+const ADMIN_PREFIXES = [/^\/team(\/|$)/, /^\/plan(\/|$)/, /^\/integrations(\/|$)/, /^\/email-provider(\/|$)/, /^\/sending-domains(\/|$)/, /^\/billing(\/|$)/];
 
 /** Readable by any member even though writes need admin. */
 const MEMBER_READABLE = [/^\/team(\/|$)/, /^\/plan(\/|$)/];
